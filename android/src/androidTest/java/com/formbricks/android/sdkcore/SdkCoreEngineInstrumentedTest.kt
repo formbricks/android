@@ -152,24 +152,12 @@ class SdkCoreEngineInstrumentedTest(private val engine: EngineUnderTest) {
     @Test
     fun aDeadEngineIsAFailureNotACrash() {
         val (created, recorder) = started(ECHO_CORE)
-        when (engine) {
-            EngineUnderTest.SANDBOX -> killSandbox()
-            EngineUnderTest.WEBVIEW -> (created as WebViewSdkCoreEngine).crashRendererForTesting()
-        }
+        engine.kill(created)
         assertTrue("no failure reported", recorder.failed.await(30, TimeUnit.SECONDS))
         // A new engine starts afterwards, as the next setup's would.
         val (again, nextRecorder) = started(ECHO_CORE)
         again.send("{\"n\":1}")
         waitUntil("an echo from the new engine") { nextRecorder.messages.isNotEmpty() }
-    }
-
-    private fun killSandbox() {
-        val done = CountDownLatch(1)
-        SdkCoreSandbox.connect(targetContext) { sandbox, _ ->
-            sandbox?.killImmediatelyOnThread()
-            done.countDown()
-        }
-        assertTrue(done.await(10, TimeUnit.SECONDS))
     }
 
     companion object {

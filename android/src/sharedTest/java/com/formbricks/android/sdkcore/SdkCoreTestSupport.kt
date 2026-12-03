@@ -117,11 +117,14 @@ internal class FakeSurveyPresenter : SdkCoreSurveyPresenter {
 /**
  * A fake engine whose "SDK Core" answers `start` with `ready` and every command with `ok`
  * (`track("fail:<code>")` answers that error code). [emit] makes it send a message.
+ * [diesOnStart] makes the engine itself die on `start`, as a crashed renderer or isolate does.
  */
 internal class PuppetSdkCoreEngine(
     private val readyProtocol: Int? = 1,
     private val startFailure: String? = null,
-    private val throwsOnStart: Boolean = false
+    private val throwsOnStart: Boolean = false,
+    private val coreVersion: String = "0.0.0-test",
+    private val diesOnStart: Boolean = false
 ) : SdkCoreEngine {
     override val name: String = "Puppet"
 
@@ -145,11 +148,13 @@ internal class PuppetSdkCoreEngine(
             "start" -> when {
                 throwsOnStart -> listener?.onThrow("boom")
 
+                diesOnStart -> listener?.onFailure("the WebView renderer crashed")
+
                 readyProtocol != null -> emit(
                     buildJsonObject {
                         put("type", "ready")
                         put("protocol", readyProtocol)
-                        put("coreVersion", "0.0.0-test")
+                        put("coreVersion", coreVersion)
                     }
                 )
             }

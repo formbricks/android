@@ -14,6 +14,19 @@ https://app.notion.com/p/419e5de84a5881cd8091c30193db8607
 2. Run the manual QA: start the **E2E** workflow (`e2e.yml`) from the Actions tab and set
    `server_version` to the Formbricks server you are releasing against. Nothing automated checks that this ran.
 
+## Refresh the bundled SDK Core
+
+The SDK ships a copy of SDK Core that runs whenever it can't download one (offline, a server from
+before 6.3, a copy that fails its check). Before a release, refresh it from Cloud's manifest and commit
+both files it writes:
+
+```sh
+scripts/update-bundled-sdk-core.sh   # or pass another server's https://.../js/sdk/mobile.json
+```
+
+It refuses a file whose SHA-256 doesn't match the manifest. CI checks the committed file against its
+recorded hash.
+
 ## Release
 
 1. On GitHub, open **Releases → Draft a new release**.

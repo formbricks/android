@@ -2,6 +2,7 @@ package com.formbricks.android.sdkcore
 
 import android.content.Context
 import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -19,6 +20,9 @@ internal data class SdkCoreSource(
     enum class Kind(val label: String) {
         BUNDLED("bundled"),
 
+        /** Downloaded from the app URL's server by the Loader, and checked against the manifest's hash. */
+        DOWNLOADED("downloaded"),
+
         /** For tests: the conformance script and other fakes. */
         TEST("test")
     }
@@ -26,9 +30,9 @@ internal data class SdkCoreSource(
 
 /**
  * The copy shipped inside the SDK, `assets/formbricks/sdk-core/mobile.umd.cjs`, with the
- * `{version, sha256}` it was published with in `mobile-build.json` next to it. It is what runs
- * today; the Loader (ENG-7742) adds the downloaded copy and falls back to this one. The folder is
- * namespaced because a library's assets merge into the app's.
+ * `{version, sha256}` it was published with in `mobile-build.json` next to it. The Loader
+ * ([SdkCoreLoader]) falls back to it whenever no downloaded copy can run. The folder is namespaced
+ * because a library's assets merge into the app's.
  */
 internal object BundledSdkCore {
     const val FOLDER: String = "formbricks/sdk-core"
@@ -56,4 +60,10 @@ internal object BundledSdkCore {
     } catch (ignored: ClassCastException) {
         null
     }
+}
+
+internal object SdkCoreHash {
+    /** The lower-case hex SHA-256 of [bytes], as the manifest and `mobile-build.json` write it. */
+    fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }
