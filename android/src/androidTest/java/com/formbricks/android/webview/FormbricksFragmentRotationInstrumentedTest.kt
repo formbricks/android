@@ -15,9 +15,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A rotation recreates the host, and the FragmentManager then rebuilds [FormbricksFragment] (and
- * its ViewModel) by reflection from the class name. Both classes are internal, so this checks they
- * can still be built that way.
+ * A rotation recreates the host, and the FragmentManager then rebuilds [FormbricksFragment] by
+ * reflection from the class name. The class is internal, so this checks it can still be built
+ * that way.
  *
  * No workspace is stored, so the WebView never loads the survey library and nothing closes the
  * survey while the host is recreated.
