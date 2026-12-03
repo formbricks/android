@@ -1,5 +1,6 @@
 package com.formbricks.android.sdkcore
 
+import com.formbricks.android.BuildConfig
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -16,8 +17,8 @@ internal object SdkCoreStartMessage {
     const val PROTOCOL: Int = 1
     const val PLATFORM: String = "android"
 
-    /** The shell release this code ships in; SDK Core sees it as `start.sdkVersion`. */
-    const val SDK_VERSION: String = "2.5.0"
+    /** The SDK release this build is, from the release tag (`releaseVersion`, see RELEASING.md). */
+    const val SDK_VERSION: String = BuildConfig.SDK_VERSION
 
     /** [oldSdkData] is what the released 2.3 SDK saved, handed over once ([OldSdkMigration]). */
     fun make(saved: String?, oldSdkData: JsonObject?, loggingEnabled: Boolean): JsonObject =

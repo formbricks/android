@@ -435,7 +435,10 @@ public object Formbricks {
                 storage = storage,
                 transport = transport,
                 // Read when a survey shows, so a FragmentManager handed over since is the one used.
-                presenter = FragmentSurveyPresenter { fragmentManager },
+                presenter = FragmentSurveyPresenter(
+                    fragmentManager = { fragmentManager },
+                    appUrl = { if (::appUrl.isInitialized) appUrl else null }
+                ),
                 log = ::log,
                 oldSdkData = migration::handOver,
                 clearOldSdkUser = migration::clearOldUserKeys

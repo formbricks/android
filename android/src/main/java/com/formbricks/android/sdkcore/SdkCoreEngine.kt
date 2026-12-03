@@ -24,6 +24,12 @@ internal interface SdkCoreEngine {
     fun close()
 
     interface Listener {
+        /**
+         * The engine is up and SDK Core's code runs next. A failure before this is the engine's
+         * own; from here on it counts against the copy. Blocks until the shell has noted it.
+         */
+        fun onCodeWillRun()
+
         /** SDK Core is loaded and listening: messages sent from now on reach `receive`. */
         fun onStarted()
 

@@ -22,6 +22,7 @@ import org.junit.runners.Parameterized
 @RunWith(Parameterized::class)
 class SdkCoreEngineInstrumentedTest(private val engine: EngineUnderTest) {
     private class Recorder : SdkCoreEngine.Listener {
+        val codeWillRun = CountDownLatch(1)
         val started = CountDownLatch(1)
         val failed = CountDownLatch(1)
         val messages = CopyOnWriteArrayList<String>()
@@ -29,6 +30,8 @@ class SdkCoreEngineInstrumentedTest(private val engine: EngineUnderTest) {
 
         @Volatile
         var failure: String? = null
+
+        override fun onCodeWillRun() = codeWillRun.countDown()
 
         override fun onStarted() = started.countDown()
 
@@ -69,6 +72,7 @@ class SdkCoreEngineInstrumentedTest(private val engine: EngineUnderTest) {
         start(code).also { (_, recorder) ->
             val isStarted = recorder.started.await(30, TimeUnit.SECONDS)
             assertTrue("${engine.engineName} did not start: ${recorder.failure}", isStarted)
+            assertEquals("the code was announced first", 0L, recorder.codeWillRun.count)
         }
 
     @Test
@@ -112,6 +116,7 @@ class SdkCoreEngineInstrumentedTest(private val engine: EngineUnderTest) {
         assertTrue(recorder.failed.await(30, TimeUnit.SECONDS))
         assertTrue(recorder.failure.orEmpty(), recorder.failure.orEmpty().contains("createSdkCore"))
         assertEquals(1L, recorder.started.count)
+        assertEquals("the code ran, so the failure is the copy's", 0L, recorder.codeWillRun.count)
     }
 
     @Test

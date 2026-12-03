@@ -124,14 +124,21 @@ internal class FakeSurveyPresenter : SdkCoreSurveyPresenter {
 /**
  * A fake engine whose "SDK Core" answers `start` with `ready` and every command with `ok`
  * (`track("fail:<code>")` answers that error code). [emit] makes it send a message.
- * [diesOnStart] makes the engine itself die on `start`, as a crashed renderer or isolate does.
+ *
+ * - [startFailure]: the engine itself fails before any code runs (no sandbox, no WebView).
+ * - [hangsConnecting]: the engine never gets as far as running the code.
+ * - [connectDelayMs], [readyDelayMs]: how long the engine takes to start, and SDK Core to answer.
+ * - [diesOnStart]: the engine dies on `start`, as a crashed renderer or isolate does.
  */
 internal class PuppetSdkCoreEngine(
     private val readyProtocol: Int? = 1,
     private val startFailure: String? = null,
     private val throwsOnStart: Boolean = false,
     private val coreVersion: String = "0.0.0-test",
-    private val diesOnStart: Boolean = false
+    private val diesOnStart: Boolean = false,
+    private val hangsConnecting: Boolean = false,
+    private val connectDelayMs: Long = 0,
+    private val readyDelayMs: Long = 0
 ) : SdkCoreEngine {
     override val name: String = "Puppet"
 
@@ -144,7 +151,26 @@ internal class PuppetSdkCoreEngine(
 
     override fun start(code: String, listener: SdkCoreEngine.Listener) {
         this.listener = listener
-        if (startFailure != null) listener.onFailure(startFailure) else listener.onStarted()
+        if (hangsConnecting) return
+        later(connectDelayMs) {
+            if (startFailure != null) {
+                listener.onFailure(startFailure)
+            } else {
+                listener.onCodeWillRun()
+                listener.onStarted()
+            }
+        }
+    }
+
+    private fun later(delayMs: Long, task: () -> Unit) {
+        if (delayMs <= 0) {
+            task()
+            return
+        }
+        Thread {
+            Thread.sleep(delayMs)
+            if (!isClosed) task()
+        }.start()
     }
 
     override fun send(json: String) {
@@ -157,13 +183,15 @@ internal class PuppetSdkCoreEngine(
 
                 diesOnStart -> listener?.onFailure("the WebView renderer crashed")
 
-                readyProtocol != null -> emit(
-                    buildJsonObject {
-                        put("type", "ready")
-                        put("protocol", readyProtocol)
-                        put("coreVersion", coreVersion)
-                    }
-                )
+                readyProtocol != null -> later(readyDelayMs) {
+                    emit(
+                        buildJsonObject {
+                            put("type", "ready")
+                            put("protocol", readyProtocol)
+                            put("coreVersion", coreVersion)
+                        }
+                    )
+                }
             }
 
             "command" -> {

@@ -72,6 +72,8 @@ internal class WebViewSdkCoreEngine(private val context: Context) : SdkCoreEngin
         override fun onPageFinished(view: WebView, url: String?) {
             if (injected) return
             injected = true
+            val current = synchronized(lock) { if (isClosed) null else listener } ?: return
+            current.onCodeWillRun()
             val script = SdkCoreBootstrap.webViewScript(code, HOST_NAME, DELIVER_NAME)
             view.evaluateJavascript(script) { result ->
                 // A file that does not parse never reaches its end, so neither STARTED nor FAILED

@@ -148,6 +148,27 @@ class SdkCoreLoaderInstrumentedTest(private val engine: EngineUnderTest) {
         assertGaveWay(hanging, reason = "SDK Core 1.3.0 (downloaded) stopped: $death")
     }
 
+    /** A killed sandbox or renderer after `ready` costs nothing: the same copy starts again. */
+    @Test
+    fun aCopyWhoseEngineDiesAfterReadyStartsAgain() {
+        val copy = FakeCopy("1.3.0")
+        offered = copy
+        val shell = startShell()
+        waitForReady(shell)
+        engine.kill(engines.single())
+        waitUntil("a second engine is ready", timeoutMs = 30_000) {
+            engines.size == 2 && shell.currentState == SdkCoreShell.State.READY
+        }
+        val downloadedInfo = "SDK Core 1.3.0 (downloaded), protocol 1, engine ${engine.engineName}"
+        assertEquals(listOf(downloadedInfo, downloadedInfo), infoLines)
+        assertEquals(
+            SdkCoreCommandResult.Ok,
+            shell.callAndWait("track", buildJsonObject { put("code", "a") })
+        )
+        assertNull(store.badCopy(appUrl))
+        assertEquals(copy.sha256, store.copyInfo(appUrl)?.sha256)
+    }
+
     private fun assertGaveWay(copy: FakeCopy, reason: String) {
         assertEquals(listOf(bundledInfo), infoLines)
         val errors = logs.messages(SdkCoreLogLevel.ERROR)

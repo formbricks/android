@@ -37,6 +37,12 @@ class SdkCoreLoaderTest {
     )
 
     @Volatile
+    private var nextEngine: () -> SdkCoreEngine = { FakeCopyEngine() }
+
+    @Volatile
+    private var enginesMade = 0
+
+    @Volatile
     private var answer: (okhttp3.Request) -> StubServer.Reply? = { null }
     private val server = StubServer { request, _ -> answer(request) }
 
@@ -123,7 +129,10 @@ class SdkCoreLoaderTest {
                     log = logs::record,
                     limits = limits
                 ),
-                makeEngine = { FakeCopyEngine() },
+                makeEngine = {
+                    enginesMade += 1
+                    nextEngine()
+                },
                 storage = InMemorySdkCoreStorage(),
                 transport = transport,
                 presenter = FakeSurveyPresenter(),
@@ -513,6 +522,45 @@ class SdkCoreLoaderTest {
         assertEquals(hanging.sha256, store.badCopy(appUrl)?.sha256)
         assertNull(store.copyInfo(appUrl))
         assertNull(store.startingNote(appUrl))
+    }
+
+    /** A failure before the code runs is the engine's: the stored copy keeps its good name. */
+    @Test
+    fun anEngineThatCannotStartNeverCountsAgainstTheStoredCopy() {
+        val copy = FakeCopy("1.3.0")
+        storeCopy(copy)
+        nextEngine = { FakeCopyEngine(engineFailure = "JavaScriptSandbox could not connect") }
+        serveOffline()
+        val shell = makeShell()
+        shell.start(appUrl, loggingEnabled = true)
+        waitUntil("the shell breaks") { shell.currentState == SdkCoreShell.State.BROKEN }
+        assertEquals(copy.sha256, store.copyInfo(appUrl)?.sha256)
+        assertNull(store.badCopy(appUrl))
+        assertNull(store.startingNote(appUrl))
+        quit()
+
+        nextEngine = { FakeCopyEngine() }
+        launch()
+        assertEquals(info("1.3.0", "downloaded"), infoLines.last())
+    }
+
+    /** The crash guard only notes a copy once its code is about to run. */
+    @Test
+    fun anAppKilledWhileTheEngineConnectsLeavesTheStoredCopyGood() {
+        val copy = FakeCopy("1.3.0")
+        storeCopy(copy)
+        nextEngine = { FakeCopyEngine(hangsConnecting = true) }
+        serveOffline()
+        val made = enginesMade
+        makeShell().start(appUrl, loggingEnabled = true)
+        waitUntil("the engine is connecting") { enginesMade > made }
+        assertNull(store.startingNote(appUrl))
+        quit()
+
+        nextEngine = { FakeCopyEngine() }
+        launch()
+        assertEquals(info("1.3.0", "downloaded"), infoLines.last())
+        assertNull(store.badCopy(appUrl))
     }
 
     @Test

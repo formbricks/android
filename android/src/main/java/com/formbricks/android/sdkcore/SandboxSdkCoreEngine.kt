@@ -101,14 +101,16 @@ internal class SandboxSdkCoreEngine(private val context: Context) : SdkCoreEngin
             fail("this JavaScriptSandbox has no message ports")
             return
         }
-        synchronized(lock) {
+        val current = synchronized(lock) {
             if (isClosed) {
                 created.close()
                 return
             }
             isolate = created
             port = createdPort
+            listener
         }
+        current?.onCodeWillRun()
 
         val evaluation = created.evaluateJavaScriptAsync(
             SdkCoreBootstrap.sandboxScript(code, PORT_NAME)

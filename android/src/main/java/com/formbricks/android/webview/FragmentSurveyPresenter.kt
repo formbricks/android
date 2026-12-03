@@ -7,6 +7,7 @@ import com.formbricks.android.helper.Appearance
 import com.formbricks.android.helper.FormbricksAppearance
 import com.formbricks.android.logger.Logger
 import com.formbricks.android.model.error.SDKError
+import com.formbricks.android.sdkcore.SdkCoreOrigin
 import com.formbricks.android.sdkcore.SdkCoreSurveyPresenter
 import com.formbricks.android.sdkcore.SurveyShowEvent
 import com.formbricks.android.sdkcore.string
@@ -67,14 +68,18 @@ internal object ActiveSurvey {
  * (`Formbricks.setFragmentManager` keeps it current). Anything that keeps a survey from showing
  * ends the show as failed, so SDK Core never waits for a survey that is not there.
  */
-internal class FragmentSurveyPresenter(private val fragmentManager: () -> FragmentManager?) :
-    SdkCoreSurveyPresenter {
+internal class FragmentSurveyPresenter(
+    private val fragmentManager: () -> FragmentManager?,
+    /** The app URL `setup` was given: the only origin the survey renderer loads from. */
+    private val appUrl: () -> String?
+) : SdkCoreSurveyPresenter {
     private val main = Handler(Looper.getMainLooper())
 
     override fun present(showId: String, props: JsonObject, onEvent: (SurveyShowEvent) -> Unit) {
         main.post {
             ActiveSurvey.begin(showId, props, onEvent)
-            val failure = show(showId, SurveyOverlay.from(props.string("overlay")))
+            val failure = appUrlProblem(props, appUrl())
+                ?: show(showId, SurveyOverlay.from(props.string("overlay")))
             if (failure != null) onEvent(SurveyShowEvent.Failed(failure))
         }
     }
@@ -121,5 +126,21 @@ internal class FragmentSurveyPresenter(private val fragmentManager: () -> Fragme
     override fun updateAppearance(appearance: String) {
         val value = FormbricksAppearance.from(appearance) ?: return
         main.post { Appearance.set(value) }
+    }
+
+    companion object {
+        /**
+         * Null when the survey's `appUrl` is on [setupAppUrl]'s origin, else why not. The page
+         * loads the renderer script from that `appUrl`, so SDK Core must not be able to point it
+         * at another server.
+         */
+        fun appUrlProblem(props: JsonObject, setupAppUrl: String?): String? {
+            val origin = SdkCoreOrigin.of(props.string("appUrl"))
+            return if (origin != null && origin == SdkCoreOrigin.of(setupAppUrl)) {
+                null
+            } else {
+                "the survey's appUrl is not on the app URL's origin"
+            }
+        }
     }
 }
