@@ -37,7 +37,10 @@ internal data class SdkCoreBadCopy(val sha256: String, val sdkVersion: String)
  *
  * Not thread-safe: the Loader uses it on its own thread only.
  */
-internal class SdkCoreCopyStore(private val root: () -> File?) {
+internal class SdkCoreCopyStore(
+    private val warn: (String) -> Unit = {},
+    private val root: () -> File?
+) {
     /** The folder for [appUrl]. Named by a hash, so any app URL makes a safe file name. */
     fun folder(appUrl: String): File? {
         val key = SdkCoreHash.sha256(
@@ -84,7 +87,7 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
 
     fun deleteCopy(appUrl: String) {
         val folder = folder(appUrl) ?: return
-        File(folder, INFO_FILE).delete()
+        remove(File(folder, INFO_FILE))
         removeCodeFiles(folder, except = null)
     }
 
@@ -109,7 +112,7 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
     }
 
     fun clearBadCopy(appUrl: String) {
-        folder(appUrl)?.let { File(it, BAD_FILE).delete() }
+        folder(appUrl)?.let { remove(File(it, BAD_FILE)) }
     }
 
     // The crash-guard note
@@ -130,7 +133,7 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
     }
 
     fun clearStartingNote(appUrl: String) {
-        folder(appUrl)?.let { File(it, NOTE_FILE).delete() }
+        folder(appUrl)?.let { remove(File(it, NOTE_FILE)) }
     }
 
     // Files
@@ -146,7 +149,7 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
         val temporary = File(target.parentFile, "${target.name}.tmp")
         temporary.writeBytes(bytes)
         if (!temporary.renameTo(target)) {
-            temporary.delete()
+            remove(temporary)
             throw IOException("Could not write $target")
         }
     }
@@ -163,7 +166,12 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
     private fun removeCodeFiles(folder: File, except: String?) {
         folder.listFiles()
             ?.filter { it.name.endsWith(".$CODE_EXTENSION") && it.name != except }
-            ?.forEach { it.delete() }
+            ?.forEach(::remove)
+    }
+
+    /** A file left behind is logged: a stale note or copy would be read again on the next start. */
+    private fun remove(file: File) {
+        if (!file.delete() && file.exists()) warn("Could not delete $file")
     }
 
     companion object {

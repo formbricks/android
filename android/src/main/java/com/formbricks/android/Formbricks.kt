@@ -426,7 +426,9 @@ public object Formbricks {
         return SdkCoreShell(
             SdkCoreShell.Dependencies(
                 loader = SdkCoreLoader(
-                    store = SdkCoreCopyStore { SdkCoreCopyStore.defaultRoot(applicationContext) },
+                    store = SdkCoreCopyStore({ log(SdkCoreLogLevel.WARN, it) }) {
+                        SdkCoreCopyStore.defaultRoot(applicationContext)
+                    },
                     fetcher = transport,
                     bundled = { BundledSdkCore.load(applicationContext) },
                     log = ::log

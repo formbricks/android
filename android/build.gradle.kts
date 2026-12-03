@@ -80,6 +80,7 @@ android {
     buildTypes {
         getByName("debug") {
             enableAndroidTestCoverage = true
+            enableUnitTestCoverage = true
         }
         release {
             isMinifyEnabled = true
@@ -256,8 +257,9 @@ publishing {
 }
 
 // Add JaCoCo tasks
+// The instrumented tests' coverage and the JVM unit tests' together, for Sonar.
 tasks.register<JacocoReport>("jacocoAndroidTestReport") {
-    dependsOn("connectedDebugAndroidTest")
+    dependsOn("connectedDebugAndroidTest", "testDebugUnitTest")
 
     reports {
         xml.required.set(true)
@@ -304,7 +306,8 @@ tasks.register<JacocoReport>("jacocoAndroidTestReport") {
                 "dir" to layout.buildDirectory.get().asFile,
                 "includes" to listOf(
                     "outputs/code_coverage/debugAndroidTest/connected/**/*.ec",
-                    "outputs/code_coverage/debugAndroidTest/connected/**/*.exec"
+                    "outputs/code_coverage/debugAndroidTest/connected/**/*.exec",
+                    "outputs/unit_test_code_coverage/debugUnitTest/*.exec"
                 )
             )
         )

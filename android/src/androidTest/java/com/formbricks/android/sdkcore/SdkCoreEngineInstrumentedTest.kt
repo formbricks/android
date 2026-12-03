@@ -157,12 +157,31 @@ class SdkCoreEngineInstrumentedTest(private val engine: EngineUnderTest) {
     @Test
     fun aDeadEngineIsAFailureNotACrash() {
         val (created, recorder) = started(ECHO_CORE)
+        val sandboxBefore = if (engine == EngineUnderTest.SANDBOX) connectedSandbox() else null
         engine.kill(created)
         assertTrue("no failure reported", recorder.failed.await(30, TimeUnit.SECONDS))
+        if (engine == EngineUnderTest.SANDBOX) {
+            assertTrue(
+                recorder.failure.orEmpty(),
+                recorder.failure.orEmpty().contains("sandbox dead")
+            )
+            assertTrue("the dead sandbox is forgotten", connectedSandbox() !== sandboxBefore)
+        }
         // A new engine starts afterwards, as the next setup's would.
         val (again, nextRecorder) = started(ECHO_CORE)
         again.send("{\"n\":1}")
         waitUntil("an echo from the new engine") { nextRecorder.messages.isNotEmpty() }
+    }
+
+    private fun connectedSandbox(): Any? {
+        var connected: Any? = null
+        val done = CountDownLatch(1)
+        SdkCoreSandbox.connect(targetContext) { sandbox, _ ->
+            connected = sandbox
+            done.countDown()
+        }
+        assertTrue(done.await(30, TimeUnit.SECONDS))
+        return connected
     }
 
     companion object {

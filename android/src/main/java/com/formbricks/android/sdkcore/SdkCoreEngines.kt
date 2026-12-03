@@ -20,7 +20,12 @@ internal object SdkCoreEngines {
     @Volatile
     private var chosen: Kind? = null
 
-    fun create(context: Context): SdkCoreEngine = ChoosingEngine(context)
+    /** [sandboxMayWork] and [connect] are replaceable for tests only. */
+    fun create(
+        context: Context,
+        sandboxMayWork: () -> Boolean = SandboxSdkCoreEngine::mayBeSupported,
+        connect: (Context, OnConnected) -> Unit = SdkCoreSandbox::connect
+    ): SdkCoreEngine = ChoosingEngine(context, sandboxMayWork, connect)
 
     /** Test-only: decide again, as a fresh process would. */
     fun forgetChoice() {
@@ -28,7 +33,11 @@ internal object SdkCoreEngines {
     }
 
     /** Picks the engine on [start], then hands every call to it. */
-    private class ChoosingEngine(private val context: Context) : SdkCoreEngine {
+    private class ChoosingEngine(
+        private val context: Context,
+        private val sandboxMayWork: () -> Boolean,
+        private val connect: (Context, OnConnected) -> Unit
+    ) : SdkCoreEngine {
         private val lock = Any()
         private var delegate: SdkCoreEngine? = null
         private var isClosed = false
@@ -42,11 +51,11 @@ internal object SdkCoreEngines {
 
                 Kind.WEBVIEW -> run(WebViewSdkCoreEngine(context), code, listener)
 
-                null -> if (!SandboxSdkCoreEngine.mayBeSupported()) {
+                null -> if (!sandboxMayWork()) {
                     chosen = Kind.WEBVIEW
                     run(WebViewSdkCoreEngine(context), code, listener)
                 } else {
-                    SdkCoreSandbox.connect(context) { sandbox, _ ->
+                    connect(context) { sandbox, _ ->
                         val usable = sandbox != null && SdkCoreSandbox.supportsSdkCore(sandbox)
                         if (sandbox != null && !usable) SdkCoreSandbox.forget(sandbox)
                         chosen = if (usable) Kind.SANDBOX else Kind.WEBVIEW
