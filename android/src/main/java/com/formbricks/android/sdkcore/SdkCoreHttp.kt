@@ -72,28 +72,97 @@ internal data class SdkCoreOrigin(val scheme: String, val host: String, val port
 }
 
 /**
+ * What a GET for the Loader came back with: a response of any status with its raw bytes, or no
+ * answer. Raw bytes, because the hash is checked on exactly what the server sent.
+ */
+internal sealed class SdkCoreFetchOutcome {
+    class Answer(val status: Int, val body: ByteArray) : SdkCoreFetchOutcome()
+
+    object NetworkError : SdkCoreFetchOutcome()
+}
+
+/** The Loader's GETs for the manifest and the SDK Core file. */
+internal fun interface SdkCoreFileFetcher {
+    /**
+     * [done] may run on any thread. A body longer than [maxBytes] is cut after `maxBytes + 1`
+     * bytes, so the caller sees it is too long without the whole file in memory.
+     */
+    fun fetch(url: String, timeoutMs: Long, maxBytes: Int, done: (SdkCoreFetchOutcome) -> Unit)
+}
+
+/**
  * OkHttp without cookies or a cache, so SDK Core's calls never read or write anything the app
  * keeps. Redirects are followed only within the same origin: the origin check would mean nothing
  * if a server could send the request elsewhere. Any other redirect reaches SDK Core as it came.
+ * The Loader's GETs go through the same client, under the same rules.
  */
 internal class OkHttpSdkCoreTransport(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-) : SdkCoreHttpTransport {
+) : SdkCoreHttpTransport,
+    SdkCoreFileFetcher {
     override fun perform(request: SdkCoreHttpRequest, done: (SdkCoreHttpOutcome) -> Unit) {
         // `timeoutMs` is a hint: SDK Core owns the timeout and ignores late answers, so this one
         // only has to be later than SDK Core's.
         val timeoutMs = (request.timeoutMs ?: DEFAULT_TIMEOUT_MS) + TIMEOUT_MARGIN_MS
+        execute(
+            request,
+            timeoutMs,
+            onFailure = { done(SdkCoreHttpOutcome.NetworkError) }
+        ) { response ->
+            val body = response.body?.string().orEmpty()
+            val headers = response.headers.names().associate { name ->
+                name.lowercase(Locale.ROOT) to response.headers.values(name).joinToString(", ")
+            }
+            done(SdkCoreHttpOutcome.Answer(response.code, headers, body))
+        }
+    }
+
+    override fun fetch(
+        url: String,
+        timeoutMs: Long,
+        maxBytes: Int,
+        done: (SdkCoreFetchOutcome) -> Unit
+    ) {
+        val request = SdkCoreHttpRequest("GET", url, emptyMap(), null, timeoutMs)
+        execute(
+            request,
+            timeoutMs,
+            onFailure = { done(SdkCoreFetchOutcome.NetworkError) }
+        ) { response ->
+            val source = response.body?.source()
+            val bytes = if (source == null) {
+                ByteArray(0)
+            } else {
+                val limit = maxBytes.toLong() + 1
+                source.request(limit)
+                source.buffer.readByteArray(minOf(source.buffer.size, limit))
+            }
+            done(SdkCoreFetchOutcome.Answer(response.code, bytes))
+        }
+    }
+
+    /**
+     * Sends [request], following same-origin redirects, and hands the final response to
+     * [onResponse]. An invalid request, a failed call or a body that fails to read ends in
+     * [onFailure].
+     */
+    private fun execute(
+        request: SdkCoreHttpRequest,
+        timeoutMs: Long,
+        onFailure: () -> Unit,
+        onResponse: (Response) -> Unit
+    ) {
         val timed = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         val built = try {
             build(request.method, request.url, request.headers, request.body)
         } catch (ignored: IllegalArgumentException) {
-            done(SdkCoreHttpOutcome.NetworkError)
+            onFailure()
             return
         }
-        enqueue(timed, built, request, hops = 0, done = done)
+        enqueue(timed, built, request, hops = 0, onFailure, onResponse)
     }
 
     private fun enqueue(
@@ -101,30 +170,24 @@ internal class OkHttpSdkCoreTransport(
         built: Request,
         original: SdkCoreHttpRequest,
         hops: Int,
-        done: (SdkCoreHttpOutcome) -> Unit
+        onFailure: () -> Unit,
+        onResponse: (Response) -> Unit
     ) {
         client.newCall(built).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) =
-                done(SdkCoreHttpOutcome.NetworkError)
+            override fun onFailure(call: Call, e: IOException) = onFailure()
 
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     val next = sameOriginRedirect(response, original)
                     if (next != null && hops < MAX_REDIRECTS) {
-                        enqueue(client, next, original, hops + 1, done)
+                        enqueue(client, next, original, hops + 1, onFailure, onResponse)
                         return
                     }
-                    val body = try {
-                        response.body?.string().orEmpty()
+                    try {
+                        onResponse(response)
                     } catch (ignored: IOException) {
-                        done(SdkCoreHttpOutcome.NetworkError)
-                        return
+                        onFailure()
                     }
-                    val headers = response.headers.names().associate { name ->
-                        name.lowercase(Locale.ROOT) to
-                            response.headers.values(name).joinToString(", ")
-                    }
-                    done(SdkCoreHttpOutcome.Answer(response.code, headers, body))
                 }
             }
         })

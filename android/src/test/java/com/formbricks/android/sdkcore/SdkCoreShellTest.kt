@@ -43,7 +43,7 @@ class SdkCoreShellTest {
 
     private fun makeShell(readyTimeoutMs: Long = 10_000): SdkCoreShell = SdkCoreShell(
         SdkCoreShell.Dependencies(
-            loadSource = { source },
+            loader = FixedSdkCoreLoader(source),
             makeEngine = { nextEngine().also { engines.add(it) } },
             storage = storage,
             transport = { request, done ->

@@ -16,8 +16,10 @@ import com.formbricks.android.model.user.AttributeValue
 import com.formbricks.android.sdkcore.BundledSdkCore
 import com.formbricks.android.sdkcore.OkHttpSdkCoreTransport
 import com.formbricks.android.sdkcore.SdkCoreCommandResult
+import com.formbricks.android.sdkcore.SdkCoreCopyStore
 import com.formbricks.android.sdkcore.SdkCoreEngines
 import com.formbricks.android.sdkcore.SdkCoreErrorMapping
+import com.formbricks.android.sdkcore.SdkCoreLoader
 import com.formbricks.android.sdkcore.SdkCoreLogLevel
 import com.formbricks.android.sdkcore.SdkCoreShell
 import com.formbricks.android.sdkcore.SharedPreferencesSdkCoreStorage
@@ -401,17 +403,25 @@ public object Formbricks {
     /** One shell for the app's life. A `var` only so tests can run it on a fake SDK Core. */
     internal var shell: SdkCoreShell = makeLiveShell()
 
-    internal fun makeLiveShell(): SdkCoreShell = SdkCoreShell(
-        SdkCoreShell.Dependencies(
-            loadSource = { BundledSdkCore.load(applicationContext) },
-            makeEngine = { SdkCoreEngines.create(applicationContext) },
-            storage = SharedPreferencesSdkCoreStorage({ applicationContext }) { Logger.e(it) },
-            transport = OkHttpSdkCoreTransport(),
-            // Read when a survey shows, so a FragmentManager handed over since is the one used.
-            presenter = FragmentSurveyPresenter { fragmentManager },
-            log = ::log
+    internal fun makeLiveShell(): SdkCoreShell {
+        val transport = OkHttpSdkCoreTransport()
+        return SdkCoreShell(
+            SdkCoreShell.Dependencies(
+                loader = SdkCoreLoader(
+                    store = SdkCoreCopyStore { SdkCoreCopyStore.defaultRoot(applicationContext) },
+                    fetcher = transport,
+                    bundled = { BundledSdkCore.load(applicationContext) },
+                    log = ::log
+                ),
+                makeEngine = { SdkCoreEngines.create(applicationContext) },
+                storage = SharedPreferencesSdkCoreStorage({ applicationContext }) { Logger.e(it) },
+                transport = transport,
+                // Read when a survey shows, so a FragmentManager handed over since is the one used.
+                presenter = FragmentSurveyPresenter { fragmentManager },
+                log = ::log
+            )
         )
-    )
+    }
 
     /** SDK Core's log lines and the shell's own, all gated by `loggingEnabled` in [Logger]. */
     internal fun log(level: SdkCoreLogLevel, message: String) {

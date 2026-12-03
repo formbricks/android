@@ -27,16 +27,22 @@ internal enum class SdkCoreLogLevel { ERROR, WARN, INFO, DEBUG }
  * Core is handled on it, never while JS is on the stack.
  *
  * Lifecycle:
- * - [start] loads the bundled copy and sends `start`. Calls made before `ready` wait here, up to
- *   100; the oldest is dropped with a warning.
- * - A copy that cannot start, throws during `start`, sends no `ready` within 10 s, speaks another
- *   protocol, or whose engine dies, is broken: the shell logs one error, every waiting call ends as
- *   `not_setup`, no survey shows, and the next [start] (the next `setup`) tries again. The app
- *   never crashes.
+ * - [start] asks the Loader ([SdkCoreLoading]) which copy to run (a downloaded one or the bundled
+ *   one), starts it and sends `start`. Calls made before `ready` wait here, up to 100; the oldest is
+ *   dropped with a warning.
+ * - A downloaded copy that cannot start, throws during `start`, sends no `ready` within 10 s, speaks
+ *   another protocol, or whose engine dies before `ready` (a crashed sandbox isolate or WebView
+ *   renderer) gives way: the shell logs one error and starts the bundled copy in the same session,
+ *   and the Loader deletes the downloaded one and marks its hash bad. Waiting calls go to the
+ *   bundled copy.
+ * - The bundled copy failing the same way, or any engine dying after `ready`, is broken: the shell
+ *   logs one error, every waiting call ends as `not_setup`, no survey shows, and the next [start]
+ *   (the next `setup`) tries again. The app never crashes.
  */
 internal class SdkCoreShell(private val dependencies: Dependencies) {
     class Dependencies(
-        val loadSource: () -> SdkCoreSource?,
+        /** Picks the copy to run and hears how it went ([SdkCoreLoader]). */
+        val loader: SdkCoreLoading,
         val makeEngine: () -> SdkCoreEngine,
         val storage: SdkCoreStorage,
         val transport: SdkCoreHttpTransport,
@@ -71,6 +77,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
      * earlier engine is dropped.
      */
     private var generation = 0
+    private var appUrl: String? = null
     private var appOrigin: SdkCoreOrigin? = null
     private var loggingEnabled = false
     private var nextCallId = 0
@@ -110,6 +117,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     /** Starts SDK Core for [appUrl], unless it runs already. Only [appUrl]'s origin gets HTTP answers. */
     fun start(appUrl: String, loggingEnabled: Boolean) {
         enqueue {
+            this.appUrl = appUrl
             appOrigin = SdkCoreOrigin.of(appUrl)
             this.loggingEnabled = loggingEnabled
             if (state == State.IDLE || state == State.BROKEN) load()
@@ -174,26 +182,33 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
 
     // Starting and stopping
 
+    /** Asks the Loader for a copy; calls wait meanwhile. A pick that comes back after a shutdown is dropped. */
     private fun load() {
         generation += 1
         val loadGeneration = generation
         state = State.LOADING
+        dependencies.loader.pickCopy(appUrl.orEmpty()) { picked ->
+            enqueue { if (generation == loadGeneration && state == State.LOADING) runCopy(picked) }
+        }
+    }
 
-        val loaded = dependencies.loadSource()
-        if (loaded == null) {
+    private fun runCopy(picked: SdkCoreSource?) {
+        if (picked == null) {
             breakDown("SDK Core could not start: the bundled copy is missing")
             return
         }
-        source = loaded
+        val runGeneration = generation
+        source = picked
+        dependencies.loader.willStart(picked)
         val created = dependencies.makeEngine()
         engine = created
 
         readyTimeout = try {
             thread.schedule({
-                if (generation == loadGeneration && state == State.LOADING) {
+                if (generation == runGeneration && state == State.LOADING) {
                     sendToCore(buildJsonObject { put("type", "stop") })
-                    breakDown(
-                        "${describe(loaded)} sent no ready within ${dependencies.readyTimeoutMs} ms"
+                    copyFailed(
+                        "${describe(picked)} sent no ready within ${dependencies.readyTimeoutMs} ms"
                     )
                 }
             }, dependencies.readyTimeoutMs, TimeUnit.MILLISECONDS)
@@ -201,11 +216,37 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
             null
         }
 
-        created.start(loaded.code, EngineListener(loadGeneration))
+        created.start(picked.code, EngineListener(runGeneration))
+    }
+
+    /**
+     * The running copy failed before `ready`. A downloaded copy gives way to the bundled one,
+     * started on the next turn of the thread so nothing of the failed engine is still on the stack;
+     * the bundled copy failing breaks the shell.
+     */
+    private fun copyFailed(reason: String) {
+        val failed = source
+        if (failed == null || failed.kind != SdkCoreSource.Kind.DOWNLOADED) {
+            breakDown(reason)
+            return
+        }
+        dependencies.log(
+            SdkCoreLogLevel.ERROR,
+            "$reason. It is removed; the bundled copy starts instead."
+        )
+        tearDownEngine(sendStop = false)
+        source = null
+        dependencies.loader.didFail(failed)
+        val fallbackGeneration = generation
+        enqueue {
+            if (generation == fallbackGeneration && state == State.LOADING) {
+                runCopy(dependencies.loader.bundledCopy())
+            }
+        }
     }
 
     /** Engine callbacks, moved onto the shell's thread and dropped once their engine has gone. */
-    private inner class EngineListener(private val loadGeneration: Int) : SdkCoreEngine.Listener {
+    private inner class EngineListener(private val runGeneration: Int) : SdkCoreEngine.Listener {
         override fun onStarted() = onShellThread {
             if (state != State.LOADING) return@onShellThread
             sendToCore(
@@ -221,18 +262,19 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
 
         override fun onThrow(message: String) = onShellThread {
             if (state == State.LOADING) {
-                breakDown("${source?.let(::describe) ?: "SDK Core"} threw during start: $message")
+                copyFailed("${source?.let(::describe) ?: "SDK Core"} threw during start: $message")
             } else {
                 dependencies.log(SdkCoreLogLevel.ERROR, "SDK Core threw: $message")
             }
         }
 
         override fun onFailure(reason: String) = onShellThread {
-            breakDown("${source?.let(::describe) ?: "SDK Core"} stopped: $reason")
+            val failure = "${source?.let(::describe) ?: "SDK Core"} stopped: $reason"
+            if (state == State.LOADING) copyFailed(failure) else breakDown(failure)
         }
 
         private fun onShellThread(task: () -> Unit) = enqueue {
-            if (generation == loadGeneration && (state == State.LOADING || state == State.READY)) {
+            if (generation == runGeneration && (state == State.LOADING || state == State.READY)) {
                 task()
             }
         }
@@ -319,7 +361,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         val expected = SdkCoreStartMessage.PROTOCOL
         if (protocol != expected) {
             sendToCore(buildJsonObject { put("type", "stop") })
-            breakDown(
+            copyFailed(
                 "Refused SDK Core $coreVersion ($kind): protocol ${protocol ?: "missing"}, " +
                     "this shell speaks $expected"
             )
@@ -331,6 +373,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
             SdkCoreLogLevel.INFO,
             "SDK Core $coreVersion ($kind), protocol $expected, engine $engineName"
         )
+        source?.let(dependencies.loader::didStart)
         calls.takeWaiting().forEach(::send)
     }
 

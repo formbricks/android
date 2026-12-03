@@ -8,6 +8,7 @@ import com.formbricks.android.helper.FormbricksConfig
 import com.formbricks.android.model.embeddeddata.EmbeddedDataValue
 import com.formbricks.android.model.user.AttributeValue
 import com.formbricks.android.sdkcore.FakeSurveyPresenter
+import com.formbricks.android.sdkcore.FixedSdkCoreLoader
 import com.formbricks.android.sdkcore.InMemorySdkCoreStorage
 import com.formbricks.android.sdkcore.LogRecorder
 import com.formbricks.android.sdkcore.PuppetSdkCoreEngine
@@ -47,9 +48,9 @@ class FormbricksInstrumentedTest {
         Appearance.reset()
         Formbricks.shell = SdkCoreShell(
             SdkCoreShell.Dependencies(
-                loadSource = {
+                loader = FixedSdkCoreLoader(
                     SdkCoreSource("// puppet", "0.0.0-test", "", SdkCoreSource.Kind.TEST)
-                },
+                ),
                 makeEngine = { PuppetSdkCoreEngine(startFailure = engineFailure) },
                 storage = InMemorySdkCoreStorage(),
                 transport = { _, done -> done(SdkCoreHttpOutcome.NetworkError) },

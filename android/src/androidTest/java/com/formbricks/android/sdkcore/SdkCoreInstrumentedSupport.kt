@@ -1,18 +1,13 @@
+// Helpers for the instrumented SDK Core tests; EngineUnderTest is only one of them.
+@file:Suppress("MatchingDeclarationName")
+
 package com.formbricks.android.sdkcore
 
 import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 
 /** The two engines, forced: each instrumented test that names one runs on exactly that engine. */
@@ -49,40 +44,6 @@ enum class EngineUnderTest(val engineName: String) {
     }
 }
 
-/**
- * A server in process, under the shell's own OkHttp client: the transport the SDK ships runs, only
- * the network is replaced. It answers every origin, so a shell without the origin check would get
- * real answers for another one.
- */
-internal class StubServer(private val answer: (Request, String) -> Reply?) : Interceptor {
-    data class Reply(val status: Int, val headers: Map<String, String>, val body: String)
-
-    val requests = CopyOnWriteArrayList<Request>()
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
-        requests.add(request)
-        val body = request.body?.let { Buffer().also(it::writeTo).readUtf8() }.orEmpty()
-        val reply = answer(request, body) ?: throw java.io.IOException("stub network error")
-        val builder = Response.Builder()
-            .request(request)
-            .protocol(Protocol.HTTP_1_1)
-            .code(reply.status)
-            .message("stub")
-        reply.headers.forEach { (name, value) -> builder.header(name, value) }
-        val type = reply.headers.entries.firstOrNull { it.key.equals("content-type", true) }?.value
-        return builder.body(reply.body.toResponseBody(type?.toMediaType())).build()
-    }
-
-    fun transport(): SdkCoreHttpTransport = OkHttpSdkCoreTransport(
-        OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .addInterceptor(this)
-            .build()
-    )
-}
-
 internal val instrumentationContext: Context
     get() = InstrumentationRegistry.getInstrumentation().context
 
@@ -97,7 +58,10 @@ internal fun testAsset(name: String): String =
 internal fun conformanceSource(): SdkCoreSource =
     SdkCoreSource(testAsset("conformance.umd.cjs"), "conformance", "", SdkCoreSource.Kind.TEST)
 
-/** A shell on [engine], fakes and the stub server, for tests. */
+/**
+ * A shell on [engine], fakes and the stub server, for tests. It runs [source] unless a [loader] is
+ * given; [onEngine] sees every engine it makes.
+ */
 internal fun testShell(
     engine: EngineUnderTest,
     source: SdkCoreSource?,
@@ -105,11 +69,13 @@ internal fun testShell(
     presenter: SdkCoreSurveyPresenter,
     logs: LogRecorder,
     server: StubServer,
-    readyTimeoutMs: Long = SdkCoreShell.READY_TIMEOUT_MS
+    readyTimeoutMs: Long = SdkCoreShell.READY_TIMEOUT_MS,
+    loader: SdkCoreLoading = FixedSdkCoreLoader(source),
+    onEngine: (SdkCoreEngine) -> Unit = {}
 ): SdkCoreShell = SdkCoreShell(
     SdkCoreShell.Dependencies(
-        loadSource = { source },
-        makeEngine = { engine.make(targetContext) },
+        loader = loader,
+        makeEngine = { engine.make(targetContext).also(onEngine) },
         storage = storage,
         transport = server.transport(),
         presenter = presenter,
@@ -118,3 +84,19 @@ internal fun testShell(
         observeToCore = logs::recordToCore
     )
 )
+
+/** Kills the shared JavaScriptSandbox, as a crash or the system's memory killer would. */
+internal fun killSandbox() {
+    val done = CountDownLatch(1)
+    SdkCoreSandbox.connect(targetContext) { sandbox, _ ->
+        sandbox?.killImmediatelyOnThread()
+        done.countDown()
+    }
+    assertTrue(done.await(10, TimeUnit.SECONDS))
+}
+
+/** Kills [engine]'s renderer or the sandbox it runs in. */
+internal fun EngineUnderTest.kill(engine: SdkCoreEngine) = when (this) {
+    EngineUnderTest.SANDBOX -> killSandbox()
+    EngineUnderTest.WEBVIEW -> (engine as WebViewSdkCoreEngine).crashRendererForTesting()
+}
