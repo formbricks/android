@@ -8,7 +8,7 @@ import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
 
-public interface FormbricksService {
+internal interface FormbricksService {
     @GET("$API_PREFIX/client/{workspaceId}/environment")
     public fun getWorkspaceState(@Path("workspaceId") workspaceId: String): Call<Map<String, Any>>
 

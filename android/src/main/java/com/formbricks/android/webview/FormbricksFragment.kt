@@ -56,7 +56,7 @@ import java.io.InputStream
  * the same fragment without a dialog, with its view placed into the host Activity's content and
  * wrapped in [SurveyPassthroughLayout].
  */
-public class FormbricksFragment : BottomSheetDialogFragment() {
+internal class FormbricksFragment : BottomSheetDialogFragment() {
     private lateinit var binding: FragmentFormbricksBinding
     private lateinit var surveyId: String
     private val viewModel: FormbricksViewModel by viewModels()

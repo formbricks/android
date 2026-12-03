@@ -5,5 +5,5 @@ import com.google.gson.annotations.SerializedName
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data class WorkspaceResponse(@SerializedName("data") val data: WorkspaceResponseData) :
+internal data class WorkspaceResponse(@SerializedName("data") val data: WorkspaceResponseData) :
     BaseFormbricksResponse

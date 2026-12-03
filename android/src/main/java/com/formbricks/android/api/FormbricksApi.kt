@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-public object FormbricksApi {
+internal object FormbricksApi {
     public var service: FormbricksApiService = FormbricksApiService()
 
     private suspend fun <T> retryApiCall(

@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
  * The names match the source names used by the JS SDK so both platforms key the gate off
  * the same vocabulary.
  */
-public enum class InteractionSource(public val value: String) {
+internal enum class InteractionSource(public val value: String) {
     ON_DISPLAY("onDisplay"),
     ON_RESPONSE("onResponse"),
     ON_FINISHED("onFinished")
@@ -31,7 +31,7 @@ public enum class InteractionSource(public val value: String) {
  * undefined state. Nullable plus `== true` treats anything missing as "do not refresh".
  */
 @Serializable
-public data class InteractionRefresh(
+internal data class InteractionRefresh(
     @SerializedName("onDisplay") val onDisplay: Boolean? = null,
     @SerializedName("onResponse") val onResponse: Boolean? = null,
     @SerializedName("onFinished") val onFinished: Boolean? = null

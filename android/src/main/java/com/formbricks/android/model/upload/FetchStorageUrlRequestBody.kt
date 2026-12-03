@@ -2,7 +2,7 @@ package com.formbricks.android.model.upload
 
 import com.google.gson.annotations.SerializedName
 
-public data class FetchStorageUrlRequestBody(
+internal data class FetchStorageUrlRequestBody(
     @SerializedName("fileName") val fileName: String,
     @SerializedName("fileType") val fileType: String,
     @SerializedName("allowedFileExtensions") val allowedFileExtensions: List<String>?,

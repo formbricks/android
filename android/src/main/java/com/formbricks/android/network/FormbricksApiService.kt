@@ -13,7 +13,7 @@ import com.google.gson.GsonBuilder
 import retrofit2.Call
 import retrofit2.Retrofit
 
-public open class FormbricksApiService {
+internal open class FormbricksApiService {
     private var retrofit: Retrofit? = null
 
     private val gson: Gson = GsonBuilder()

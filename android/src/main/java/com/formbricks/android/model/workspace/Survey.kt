@@ -5,14 +5,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data class SurveyLanguage(
+internal data class SurveyLanguage(
     @SerializedName("enabled") val enabled: Boolean,
     @SerializedName("default") val default: Boolean,
     @SerializedName("language") val language: LanguageDetail
 )
 
 @Serializable
-public data class LanguageDetail(
+internal data class LanguageDetail(
     @SerializedName("id") val id: String,
     @SerializedName("code") val code: String,
     @SerializedName("alias") val alias: String?,
@@ -20,7 +20,7 @@ public data class LanguageDetail(
 )
 
 @Serializable
-public data class Survey(
+internal data class Survey(
     @SerializedName("id") val id: String,
     // `name` intentionally omitted — internal label, not returned by the
     // public client API. Cached payloads from older SDK versions may still
@@ -43,7 +43,7 @@ public data class Survey(
 
 // / Defines the overlay style displayed behind a survey modal.
 @Serializable
-public enum class SurveyOverlay(public val value: String) {
+internal enum class SurveyOverlay(public val value: String) {
     // `@SerializedName` for Gson, `@SerialName` for kotlinx.serialization —
     // wire path is Gson, but kotlinx annotation kept for parity in case the
     // codec ever switches.
@@ -77,7 +77,7 @@ public enum class SurveyOverlay(public val value: String) {
 }
 
 @Serializable
-public data class SurveyProjectOverwrites(
+internal data class SurveyProjectOverwrites(
     @SerializedName("brandColor") val brandColor: String? = null,
     @SerializedName("highlightBorderColor") val highlightBorderColor: String? = null,
     @SerializedName("clickOutsideClose") val clickOutsideClose: Boolean? = null,

@@ -23,17 +23,17 @@ internal const val DATE_FORMAT_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
  * because `DecimalFormat` falls back to `Character.digit` and reads the server's ASCII digits under
  * any locale.
  */
-public fun Date.dateString(): String {
+internal fun Date.dateString(): String {
     val dateFormat = SimpleDateFormat(DATE_FORMAT_PATTERN, Locale.ROOT)
     dateFormat.timeZone = TimeZone.getTimeZone("UTC")
     return dateFormat.format(this)
 }
 
-public fun UserStateData.lastDisplayAt(): Date? = lastDisplayAt?.let(::parseUtcDate)
+internal fun UserStateData.lastDisplayAt(): Date? = lastDisplayAt?.let(::parseUtcDate)
 
-public fun UserState.expiresAt(): Date? = expiresAt?.let(::parseUtcDate)
+internal fun UserState.expiresAt(): Date? = expiresAt?.let(::parseUtcDate)
 
-public fun WorkspaceDataHolder.expiresAt(): Date? = data?.expiresAt?.let(::parseUtcDate)
+internal fun WorkspaceDataHolder.expiresAt(): Date? = data?.expiresAt?.let(::parseUtcDate)
 
 /** Parses a server timestamp in [DATE_FORMAT_PATTERN]; null when it is not in that format. */
 private fun parseUtcDate(value: String): Date? = try {

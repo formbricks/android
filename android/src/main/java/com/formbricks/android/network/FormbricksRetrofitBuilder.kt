@@ -10,7 +10,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
-public class FormbricksRetrofitBuilder(
+internal class FormbricksRetrofitBuilder(
     private val baseUrl: String,
     private val loggingEnabled: Boolean
 ) {

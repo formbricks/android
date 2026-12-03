@@ -4,7 +4,7 @@ package com.formbricks.android.extensions
  * Swift like guard statement.
  * To achieve that, on null the statement must return an empty T object
  */
-public inline fun <reified T> T?.guard(block: T?.() -> Unit): T {
+internal inline fun <reified T> T?.guard(block: T?.() -> Unit): T {
     this?.let {
         return it
     } ?: run {
@@ -14,7 +14,7 @@ public inline fun <reified T> T?.guard(block: T?.() -> Unit): T {
     return T::class.java.getDeclaredConstructor().newInstance()
 }
 
-public inline fun String?.guardEmpty(block: String?.() -> Unit): String {
+internal inline fun String?.guardEmpty(block: String?.() -> Unit): String {
     if (isNullOrBlank()) {
         block()
     } else {
@@ -24,7 +24,7 @@ public inline fun String?.guardEmpty(block: String?.() -> Unit): String {
     return ""
 }
 
-public inline fun <T : Any> guardLet(vararg elements: T?, closure: () -> Nothing): List<T> =
+internal inline fun <T : Any> guardLet(vararg elements: T?, closure: () -> Nothing): List<T> =
     if (elements.all {
             it != null
         }

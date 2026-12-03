@@ -18,9 +18,9 @@ import kotlinx.serialization.Serializable
  * during the cache window after an SDK upgrade.
  */
 @Serializable
-public data class Segment(val id: String, val hasFilters: Boolean)
+internal data class Segment(val id: String, val hasFilters: Boolean)
 
-public class SegmentDeserializer : JsonDeserializer<Segment> {
+internal class SegmentDeserializer : JsonDeserializer<Segment> {
     override fun deserialize(
         json: JsonElement,
         typeOfT: Type,

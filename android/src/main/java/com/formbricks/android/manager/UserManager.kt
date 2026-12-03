@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 /**
  * Store and manage user state and sync with the server when needed.
  */
-public object UserManager {
+internal object UserManager {
     private const val FORMBROCKS_PERFS = "formbricks_prefs"
     private const val USER_ID_KEY = "userIdKey"
     private const val CONTACT_ID_KEY = "contactIdKey"

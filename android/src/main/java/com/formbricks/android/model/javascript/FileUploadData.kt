@@ -3,7 +3,7 @@ package com.formbricks.android.model.javascript
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 
-public data class FileUploadData(
+internal data class FileUploadData(
     @SerializedName("event") val event: EventType,
     @SerializedName("fileUploadParams") val fileUploadParams: FileUploadParams
 ) {
@@ -14,7 +14,7 @@ public data class FileUploadData(
     }
 }
 
-public data class FileUploadParams(
+internal data class FileUploadParams(
     @SerializedName("allowedFileExtensions") val allowedFileExtensions: String?,
     @SerializedName("allowMultipleFiles") val allowMultipleFiles: Boolean
 ) {

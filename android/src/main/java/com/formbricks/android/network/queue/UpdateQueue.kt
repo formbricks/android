@@ -12,7 +12,7 @@ import java.util.TimerTask
  * The given properties will be sent to the backend and updated in
  * the user object when the debounce interval is reached.
  */
-public object UpdateQueue {
+internal object UpdateQueue {
     /**
      * Window over which `setUserId` / `setAttribute` calls are coalesced into a single
      * `POST /user`. A `var` only so tests can shorten it; the SDK never writes to it.

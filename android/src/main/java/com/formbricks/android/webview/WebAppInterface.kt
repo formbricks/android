@@ -10,21 +10,20 @@ import com.formbricks.android.model.javascript.JsMessageData
 import com.google.gson.JsonParseException
 import java.lang.RuntimeException
 
-public class WebAppInterface(private val callback: WebAppCallback?) {
+internal class WebAppInterface(private val callback: WebAppCallback?) {
 
-    public interface WebAppCallback {
+    interface WebAppCallback {
         public fun onClose()
         public fun onDisplayCreated()
         public fun onResponseCreated()
 
         /**
-         * Defaulted rather than abstract: [WebAppCallback] is public, so adding an abstract
-         * member would stop any existing implementor from compiling. Only the SDK implements
-         * this today, but that would make an additive change a breaking one.
+         * Defaulted rather than abstract, from when [WebAppCallback] was public API: an abstract
+         * member would have stopped existing implementors compiling. It is internal now, and
+         * only the SDK implements it.
          */
         public fun onFinished() {
-            // Intentionally empty. The default exists so implementors that predate this
-            // callback keep compiling; FormbricksFragment overrides it to do the real work.
+            // Intentionally empty; FormbricksFragment overrides it to do the real work.
         }
         public fun onFilePick(data: FileUploadData)
         public fun onSurveyLibraryLoadError()
@@ -32,8 +31,7 @@ public class WebAppInterface(private val callback: WebAppCallback?) {
         /**
          * The survey card moved, resized, or left the screen ([rect] null).
          *
-         * Defaulted for the same reason as [onFinished]: [WebAppCallback] is public, so an
-         * abstract member would stop existing implementors compiling.
+         * Defaulted for the same reason as [onFinished].
          */
         public fun onCardRectChange(rect: CardRect?) {
             // Intentionally empty; FormbricksFragment overrides it.
