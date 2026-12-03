@@ -51,7 +51,6 @@ public final class com/formbricks/android/helper/FormbricksConfig {
 	public final fun getEnvironmentId ()Ljava/lang/String;
 	public final fun getFragmentManager ()Landroidx/fragment/app/FragmentManager;
 	public final fun getLoggingEnabled ()Z
-	public final fun getUsedDeprecatedEnvironmentId ()Z
 	public final fun getUserId ()Ljava/lang/String;
 	public final fun getWorkspaceId ()Ljava/lang/String;
 }
