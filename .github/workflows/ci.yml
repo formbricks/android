@@ -153,7 +153,7 @@ jobs:
 
       - name: Install SDK components
         run: |
-          sdkmanager "platform-tools" "platforms;android-33" "system-images;android-33;google_apis;x86_64"
+          sdkmanager "platform-tools" "platforms;android-33" "system-images;android-36;google_apis;x86_64"
           sdkmanager --install "emulator"
 
       - name: Run JVM unit tests
@@ -180,10 +180,13 @@ jobs:
 
       # jacocoAndroidTestReport runs connectedDebugAndroidTest, then writes the coverage report
       # the sonarqube job reads, with the JVM unit tests' coverage from the step above.
+      # API 36: the API 33 image's WebView is too old for JavaScriptSandbox, so every sandbox test
+      # would be skipped. The WebView backup still runs here (the tests force it), and the e2e
+      # golden journey runs it on API 33.
       - name: Run instrumented tests on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 33
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_6
