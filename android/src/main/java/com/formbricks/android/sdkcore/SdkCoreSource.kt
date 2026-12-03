@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * A copy of SDK Core the shell can run: its code, the version it was published as, and where it
- * came from, for the `SDK Core 0.0.3 (bundled), protocol 1` line.
+ * came from, for the `SDK Core 0.0.1 (bundled), protocol 1` line.
  */
 internal data class SdkCoreSource(
     val code: String,

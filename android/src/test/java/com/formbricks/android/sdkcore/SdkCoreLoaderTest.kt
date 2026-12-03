@@ -481,7 +481,7 @@ class SdkCoreLoaderTest {
     fun theBundledCopyFailingAfterAFallbackBreaksTheShell() {
         bundled = SdkCoreSource(
             FakeCopy("x", onStart = FakeCopy.OnStart.THROW).code,
-            "0.0.3",
+            "0.0.1",
             "",
             SdkCoreSource.Kind.BUNDLED
         )
@@ -493,7 +493,7 @@ class SdkCoreLoaderTest {
         assertEquals(SdkCoreShell.State.BROKEN, shell.currentState)
         assertTrue(
             logs.messages(SdkCoreLogLevel.ERROR).any {
-                it.contains("SDK Core 0.0.3 (bundled) threw during start")
+                it.contains("SDK Core 0.0.1 (bundled) threw during start")
             }
         )
     }
@@ -615,6 +615,6 @@ class SdkCoreLoaderTest {
     }
 
     private companion object {
-        const val BUNDLED_VERSION = "0.0.3-bundled"
+        const val BUNDLED_VERSION = "0.0.1-bundled"
     }
 }
