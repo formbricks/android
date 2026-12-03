@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -28,6 +29,7 @@ import android.widget.FrameLayout
 import androidx.activity.addCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.viewModels
@@ -290,6 +292,25 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
                 ) {
                     super.onReceivedError(view, request, error)
                     Logger.d("WebView Error: ${error?.description}")
+                }
+
+                /**
+                 * The app's WebViews share one renderer, and returning false here lets Android
+                 * kill the app with it. The survey can't go on without its page: drop the dead
+                 * WebView and end the show as failed. (Android only calls this from API 26.)
+                 */
+                @RequiresApi(Build.VERSION_CODES.O)
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: RenderProcessGoneDetail
+                ): Boolean {
+                    val reason = if (detail.didCrash()) "crashed" else "was killed to free memory"
+                    surveyRendered = false
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                    report(SurveyShowEvent.Failed("the survey's WebView renderer $reason"))
+                    safeDismiss()
+                    return true
                 }
             }
 
