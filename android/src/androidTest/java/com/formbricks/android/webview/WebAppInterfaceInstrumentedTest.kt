@@ -22,6 +22,7 @@ class WebAppInterfaceInstrumentedTest {
         var closed = false
         var displayCreated = false
         var responseCreated = false
+        var responseId: String? = null
         var finished = false
         var filePick: FileUploadData? = null
         var surveyLibraryLoadError = false
@@ -37,10 +38,11 @@ class WebAppInterfaceInstrumentedTest {
         override fun onDisplayCreated() {
             displayCreated = true
         }
-        override fun onResponseCreated() {
+        override fun onResponseCreated(responseId: String?) {
             responseCreated = true
+            this.responseId = responseId
         }
-        override fun onFinished() {
+        override fun onFinished(responseId: String?) {
             finished = true
         }
         override fun onFilePick(data: FileUploadData) {
@@ -93,6 +95,13 @@ class WebAppInterfaceInstrumentedTest {
         val json = "{\"event\":\"onResponseCreated\"}"
         webAppInterface.message(json)
         assertTrue(callback.responseCreated)
+        assertNull("an older renderer sends no response id", callback.responseId)
+    }
+
+    @Test
+    fun testMessage_onResponseCreatedCarriesTheResponseId() {
+        webAppInterface.message("{\"event\":\"onResponseCreated\",\"responseId\":\"resp-1\"}")
+        assertEquals("resp-1", callback.responseId)
     }
 
     @Test

@@ -5,23 +5,16 @@ import android.webkit.WebView
 import androidx.databinding.BindingAdapter
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
-import com.formbricks.android.Formbricks
-import com.formbricks.android.extensions.guard
-import com.formbricks.android.manager.EmbeddedDataManager
-import com.formbricks.android.manager.SurveyManager
-import com.formbricks.android.manager.UserManager
-import com.formbricks.android.model.workspace.CustomCss
-import com.formbricks.android.model.workspace.Survey
-import com.formbricks.android.model.workspace.SurveyOverlay
-import com.formbricks.android.model.workspace.WorkspaceDataHolder
-import com.formbricks.android.model.workspace.getSettingsStylingJson
-import com.formbricks.android.model.workspace.getStyling
-import com.formbricks.android.model.workspace.getSurveyJson
-import com.google.gson.JsonObject
+import com.formbricks.android.sdkcore.SdkCoreBootstrap
+import com.formbricks.android.sdkcore.string
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * A view model for the Formbricks WebView.
- * It generates the HTML string with the necessary data to render the survey.
+ * It generates the HTML string with the necessary data to render the survey: SDK Core's
+ * `survey.show` props, passed to the renderer unchanged apart from the fields a shell may add
+ * (see [rendererProps]).
  */
 internal class FormbricksViewModel : ViewModel() {
     public var html: MutableLiveData<String> = MutableLiveData<String>()
@@ -56,15 +49,16 @@ internal class FormbricksViewModel : ViewModel() {
                     FormbricksJavascript.message(JSON.stringify({ event: "onDisplayCreated" }));
                 };
 
-                function onResponseCreated() {
-                    FormbricksJavascript.message(JSON.stringify({ event: "onResponseCreated" }));
+                // Newer renderers pass the server's response id; older ones pass nothing.
+                function onResponseCreated(responseId) {
+                    FormbricksJavascript.message(JSON.stringify({ event: "onResponseCreated", responseId: typeof responseId === "string" ? responseId : undefined }));
                 };
 
                 // Fires once the finished response has been accepted by the backend — the
                 // surveys library gates this on `isResponseSendingFinished`, and we supply
                 // `getSetIsResponseSendingFinished` below, so it starts out false.
-                function onFinished() {
-                    FormbricksJavascript.message(JSON.stringify({ event: "onFinished" }));
+                function onFinished(responseId) {
+                    FormbricksJavascript.message(JSON.stringify({ event: "onFinished", responseId: typeof responseId === "string" ? responseId : undefined }));
                 };
 
                 // Where the survey card is. The native side cannot work this out for itself —
@@ -130,7 +124,7 @@ internal class FormbricksViewModel : ViewModel() {
 
               observer.observe(document.body, { childList: true, subtree: true });
                 const script = document.createElement("script");
-                script.src = "${Formbricks.appUrl}/js/surveys.umd.cjs";
+                script.src = {{SURVEY_SCRIPT_URL}};
                 script.async = true;
                 script.onload = () => loadSurvey();
                 script.onerror = (error) => {
@@ -143,93 +137,42 @@ internal class FormbricksViewModel : ViewModel() {
 """
 
     /**
-     * Builds the survey page. [appearance] is what it opens with ("light" or "dark"); it is part of
-     * the page, so a change while the survey is open goes through `evaluateJavascript` instead of
-     * loading again, which would lose the respondent's answers.
+     * Builds the survey page from SDK Core's [props]. [appearance] is what it opens with ("light"
+     * or "dark"); it is part of the page, so a change while the survey is open goes through
+     * `evaluateJavascript` instead of loading again, which would lose the respondent's answers.
      */
-    public fun loadHtml(surveyId: String, appearance: String = "light") {
-        val workspace = SurveyManager.workspaceDataHolder.guard { return }
-        val json = getJson(workspace, surveyId, appearance)
+    public fun loadHtml(props: JsonObject, appearance: String = "light") {
+        val json = rendererProps(props, appearance).toString()
         // Base64-encode the payload before embedding it in the HTML. Base64 output is
         // limited to [A-Za-z0-9+/=], so survey content can no longer contain characters
         // (backticks, `${...}`, quotes, "</script>") that would break out of the
         // surrounding JS string and execute. The WebView decodes it back to JSON.
         val encoded = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val htmlString = htmlTemplate.replace("{{WEBVIEW_DATA}}", encoded)
+        val appUrl = props.string("appUrl").orEmpty()
+        val htmlString = htmlTemplate
+            .replace("{{WEBVIEW_DATA}}", encoded)
+            .replace("{{SURVEY_SCRIPT_URL}}", SdkCoreBootstrap.quote("$appUrl/js/surveys.umd.cjs"))
         html.postValue(htmlString)
     }
 
-    /** The survey's own language only when it has more than one; otherwise the default. */
-    private fun languageCodeFor(survey: Survey?): String? =
-        if ((survey?.languages?.size ?: 0) > 1) Formbricks.language else "default"
-
-    private fun getJson(workspaceDataHolder: WorkspaceDataHolder, surveyId: String): String =
-        getJson(workspaceDataHolder, surveyId, "light")
-
-    private fun getJson(
-        workspaceDataHolder: WorkspaceDataHolder,
-        surveyId: String,
-        appearance: String
-    ): String {
-        val jsonObject = JsonObject()
-        workspaceDataHolder.getSurveyJson(surveyId).let { jsonObject.add("survey", it) }
-        jsonObject.addProperty(
-            "isBrandingEnabled",
-            workspaceDataHolder.data?.data?.settings?.inAppSurveyBranding ?: true
-        )
-        jsonObject.addProperty("appUrl", Formbricks.appUrl)
-        jsonObject.addProperty("workspaceId", Formbricks.workspaceId)
-        // Keep `environmentId` in the payload for backward compatibility with older
-        // survey-script versions that still read it.
-        jsonObject.addProperty("environmentId", Formbricks.workspaceId)
-        jsonObject.addProperty("contactId", UserManager.contactId)
-        jsonObject.addProperty("isWebEnvironment", false)
-        jsonObject.addProperty("appearance", appearance)
-        // The Embedded Data bag, snapshotted here - loadHtml runs when the survey is actually
-        // presented, after any configured delay - and frozen for the survey's life. Passed raw and
-        // unfiltered: the ingest contract (allow-list, coercion, `locked`, size caps) lives in the
-        // renderer, so all four mobile SDKs inherit the same rules without each shipping a copy, and
-        // the server re-runs all of it on ingest.
-        jsonObject.add("hiddenFieldsRecord", EmbeddedDataManager.snapshot())
-
-        val matchedSurvey = workspaceDataHolder.data?.data?.surveys?.firstOrNull {
-            it.id == surveyId
+    public companion object {
+        /**
+         * SDK Core's props plus what this shell adds (a shell may add fields, never change one,
+         * except `appearance`): the renderer takes only `light` or `dark`, so `system` is resolved
+         * here against the app's theme. `isWebEnvironment` and `environmentId` keep the renderer
+         * an older self-hosted server serves working.
+         */
+        public fun rendererProps(props: JsonObject, appearance: String): JsonObject {
+            val result = props.toMutableMap()
+            result["appearance"] = JsonPrimitive(appearance)
+            result["isWebEnvironment"] = JsonPrimitive(false)
+            if ("environmentId" !in
+                result
+            ) {
+                props["workspaceId"]?.let { result["environmentId"] = it }
+            }
+            return JsonObject(result)
         }
-        val settings = workspaceDataHolder.data?.data?.settings
-
-        jsonObject.addProperty("languageCode", languageCodeFor(matchedSurvey))
-
-        CustomCss.props(settings?.customCss, matchedSurvey?.customCss)?.let {
-            jsonObject.add("customCss", it)
-        }
-
-        val hasCustomStyling = matchedSurvey?.styling != null
-
-        val placement = matchedSurvey?.projectOverwrites?.placement ?: settings?.placement
-        if (placement != null) jsonObject.addProperty("placement", placement)
-
-        val clickOutside =
-            matchedSurvey?.projectOverwrites?.clickOutsideClose ?: settings?.clickOutsideClose
-                ?: false
-        jsonObject.addProperty("clickOutside", clickOutside)
-
-        val overlay = SurveyOverlay.resolve(
-            matchedSurvey?.projectOverwrites?.overlay,
-            settings?.overlay
-        ).value
-        jsonObject.addProperty("overlay", overlay)
-
-        val enabled = settings?.styling?.allowStyleOverwrite ?: false
-        if (hasCustomStyling && enabled) {
-            workspaceDataHolder.getStyling(surveyId)?.let { jsonObject.add("styling", it) }
-        } else {
-            workspaceDataHolder.getSettingsStylingJson()?.let { jsonObject.add("styling", it) }
-        }
-
-        // Return valid JSON as-is. It is base64-encoded before being embedded in the
-        // HTML (see loadHtml), so no character-level escaping is needed here (the old
-        // #->%23 and \"->' workarounds corrupted survey text and are no longer required).
-        return jsonObject.toString()
     }
 }
 

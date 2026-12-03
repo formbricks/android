@@ -31,12 +31,12 @@ class JavascriptBridgeInstrumentedTest {
             events.add("display")
         }
 
-        override fun onResponseCreated() {
-            events.add("response")
+        override fun onResponseCreated(responseId: String?) {
+            events.add("response $responseId")
         }
 
-        override fun onFinished() {
-            events.add("finished")
+        override fun onFinished(responseId: String?) {
+            events.add("finished $responseId")
         }
 
         override fun onClose() {
@@ -57,7 +57,10 @@ class JavascriptBridgeInstrumentedTest {
         val html = """
             <script>
               ["onDisplayCreated", "onResponseCreated", "onFinished", "onClose"].forEach(function (event) {
-                ${WebAppInterface.INTERFACE_NAME}.message(JSON.stringify({ event: event }));
+                var withId = event === "onResponseCreated" || event === "onFinished";
+                ${WebAppInterface.INTERFACE_NAME}.message(
+                  JSON.stringify({ event: event, responseId: withId ? "resp-1" : undefined })
+                );
               });
             </script>
         """.trimIndent()
@@ -86,7 +89,10 @@ class JavascriptBridgeInstrumentedTest {
             )
         }
 
-        assertEquals(listOf("display", "response", "finished", "close"), callback.events.toList())
+        assertEquals(
+            listOf("display", "response resp-1", "finished resp-1", "close"),
+            callback.events.toList()
+        )
     }
 
     private companion object {

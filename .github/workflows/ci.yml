@@ -166,6 +166,10 @@ jobs:
       - name: Test the PR Check Summary script
         run: .github/scripts/pr-check-summary.test.sh
 
+      # Also checks the committed bundled SDK Core against its recorded sha256.
+      - name: Test the bundled SDK Core script
+        run: scripts/tests/update-bundled-sdk-core-test.sh
+
       - name: Test the E2E harness scripts
         run: |
           for t in e2e/*/test/*.sh; do
@@ -366,7 +370,7 @@ jobs:
       # shellcheck is preinstalled on the runner. actionlint already checks the run: blocks.
       - name: Run shellcheck on the shell scripts
         run: |
-          shellcheck .github/scripts/*.sh scripts/*.sh
+          shellcheck .github/scripts/*.sh scripts/*.sh scripts/tests/*.sh
           find e2e -name '*.sh' -exec shellcheck {} +
 
   pr-check-summary:

@@ -15,14 +15,16 @@ internal class WebAppInterface(private val callback: WebAppCallback?) {
     interface WebAppCallback {
         public fun onClose()
         public fun onDisplayCreated()
-        public fun onResponseCreated()
+
+        /** [responseId] is the server's id; renderers before Formbricks 6.3 send none. */
+        public fun onResponseCreated(responseId: String?)
 
         /**
          * Defaulted rather than abstract, from when [WebAppCallback] was public API: an abstract
          * member would have stopped existing implementors compiling. It is internal now, and
          * only the SDK implements it.
          */
-        public fun onFinished() {
+        public fun onFinished(responseId: String?) {
             // Intentionally empty; FormbricksFragment overrides it to do the real work.
         }
         public fun onFilePick(data: FileUploadData)
@@ -56,9 +58,9 @@ internal class WebAppInterface(private val callback: WebAppCallback?) {
 
                 EventType.ON_DISPLAY_CREATED -> callback?.onDisplayCreated()
 
-                EventType.ON_RESPONSE_CREATED -> callback?.onResponseCreated()
+                EventType.ON_RESPONSE_CREATED -> callback?.onResponseCreated(jsMessage.responseId)
 
-                EventType.ON_FINISHED -> callback?.onFinished()
+                EventType.ON_FINISHED -> callback?.onFinished(jsMessage.responseId)
 
                 EventType.ON_FILE_PICK -> {
                     callback?.onFilePick(FileUploadData.from(data))
