@@ -18,6 +18,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -119,8 +120,12 @@ class BundledSdkCoreJourneyInstrumentedTest(private val engine: EngineUnderTest)
     @Test
     fun theStartMessageMatchesTheCommittedMonorepoFixture() {
         val fixture = Json.parseToJsonElement(testAsset("shell-start-android-2.5.0.json"))
+            as JsonObject
+        // Recorded from release 2.5.0; every build sends its own release (SdkCoreBridgePartsTest).
+        assertTrue(fixture["sdkVersion"] is JsonPrimitive)
+        val ownRelease = JsonPrimitive(SdkCoreStartMessage.SDK_VERSION)
         assertEquals(
-            fixture,
+            JsonObject(fixture + ("sdkVersion" to ownRelease)),
             SdkCoreStartMessage.make(saved = null, oldSdkData = null, loggingEnabled = false)
         )
     }
