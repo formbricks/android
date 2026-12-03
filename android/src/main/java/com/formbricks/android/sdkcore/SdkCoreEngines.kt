@@ -12,7 +12,8 @@ import android.content.Context
  *   connect.
  *
  * Deciding needs a sandbox connection, so the first engine decides while it starts. Later engines
- * in the same process follow that decision; a sandbox that dies later is reconnected, not swapped.
+ * in the same process follow that decision: after a sandbox dies, the next engine connects a new
+ * one rather than switching to the WebView.
  */
 internal object SdkCoreEngines {
     enum class Kind { SANDBOX, WEBVIEW }

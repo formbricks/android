@@ -33,7 +33,6 @@ internal interface SdkCoreEngine {
         /** SDK Core is loaded and listening: messages sent from now on reach `receive`. */
         fun onStarted()
 
-        /** A message SDK Core sent with `host.send`. */
         fun onMessage(json: String)
 
         /** `receive` or a timer callback threw. SDK Core itself keeps running. */

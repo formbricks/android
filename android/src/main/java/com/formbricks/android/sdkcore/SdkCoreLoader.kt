@@ -9,19 +9,18 @@ import java.util.concurrent.TimeUnit
 
 /** Picks which SDK Core copy the shell runs, and hears how it went. The shell calls these on its thread. */
 internal interface SdkCoreLoading {
-    /** The copy to start for [appUrl]. [completion] runs once, on any thread. */
+    /** [completion] runs once, on any thread. */
     fun pickCopy(appUrl: String, completion: (SdkCoreSource?) -> Unit)
 
-    /** The copy shipped in the SDK, for when a picked copy fails. */
     fun bundledCopy(): SdkCoreSource?
 
-    /** Right before a copy starts. */
+    /** Right before the copy's code runs: writes the crash-guard note. */
     fun willStart(source: SdkCoreSource)
 
     /** The copy sent `ready` and speaks this shell's protocol. */
     fun didStart(source: SdkCoreSource)
 
-    /** The copy threw during `start`, sent no `ready` in time, speaks another protocol, or its engine died. */
+    /** The copy's code ran and failed: it threw, sent no `ready`, or speaks another protocol. */
     fun didFail(source: SdkCoreSource)
 }
 
@@ -39,8 +38,8 @@ internal interface SdkCoreLoading {
  *   no "is it newer?" check, so a rollback is the manifest naming an older copy. A 404 deletes the
  *   stored copy; a network error or any other status deletes nothing.
  * - A copy that fails while starting (see [didFail]) is deleted and its hash marked bad. The crash
- *   guard writes "starting <hash>" before a stored copy starts and clears it on `ready`; a note
- *   found on the next start marks that copy bad too.
+ *   guard writes "starting <hash>" right before a downloaded copy's code runs and clears it on
+ *   `ready`; a note found on the next start marks that copy bad too.
  * - The bad hash is never downloaded again. It is forgotten when the manifest names another hash or
  *   the SDK release changes.
  * - A hash mismatch never crashes: the file doesn't run, and an `error` names both hashes and what
@@ -59,7 +58,7 @@ internal class SdkCoreLoader(
     private val sdkVersion: String = SdkCoreStartMessage.SDK_VERSION
 ) : SdkCoreLoading {
     data class Limits(
-        /** The first start's budget for the manifest and the download together. */
+        /** For the manifest and the download together. */
         val firstStartDeadlineMs: Long = 10_000,
         val requestTimeoutMs: Long = 10_000,
         val maxManifestBytes: Int = MAX_MANIFEST_BYTES,
@@ -72,13 +71,11 @@ internal class SdkCoreLoader(
         }
     private val protocol = SdkCoreStartMessage.PROTOCOL
 
-    /** The app URL of the latest start. Only touched on [thread]. */
+    /** Only touched on [thread]. */
     private var appUrl: String? = null
 
     /** Whether this start read the manifest already, so `ready` doesn't read it a second time. */
     private var readManifestThisStart = false
-
-    // SdkCoreLoading
 
     override fun pickCopy(appUrl: String, completion: (SdkCoreSource?) -> Unit) {
         val normalized = SdkCoreAppUrl.normalized(appUrl)
@@ -104,9 +101,9 @@ internal class SdkCoreLoader(
         try {
             thread.submit { appUrl?.let { store.setStartingNote(source.sha256, it) } }.get()
         } catch (ignored: RejectedExecutionException) {
-            // The thread is never shut down; nothing to note.
+            // Never shut down.
         } catch (ignored: ExecutionException) {
-            // The store logs nothing and swallows its own errors; nothing to note.
+            // The store swallows its own errors.
         }
     }
 
@@ -122,8 +119,6 @@ internal class SdkCoreLoader(
         if (source.kind != SdkCoreSource.Kind.DOWNLOADED) return
         onThread { appUrl?.let { markBad(source.sha256, it) } }
     }
-
-    // Starting
 
     private fun firstStart(appUrl: String, completion: (SdkCoreSource?) -> Unit) {
         val pick = PendingPick(completion)
@@ -216,19 +211,15 @@ internal class SdkCoreLoader(
         if (bad.sdkVersion != sdkVersion) store.clearBadCopy(appUrl)
     }
 
-    // Reading the manifest and downloading
-
     private class Update(
         val appUrl: String,
         val manifestUrl: String,
         val appOrigin: SdkCoreOrigin,
-        /** On a first start a failed download means the bundled copy runs; later, what is stored stays. */
         val isFirstStart: Boolean,
         /** The downloaded copy, now stored, or null when nothing new was stored. */
         val completion: (SdkCoreSource?) -> Unit
     )
 
-    /** Reads the manifest and stores the copy it names for this shell's protocol, if it is new. */
     private fun update(
         appUrl: String,
         isFirstStart: Boolean,
@@ -255,10 +246,7 @@ internal class SdkCoreLoader(
         if (copy == null) update.completion(null) else download(copy, update)
     }
 
-    /**
-     * The copy the manifest names for this shell's protocol, with its hash in lower case. A 404
-     * deletes the stored copy; any other failure deletes nothing.
-     */
+    /** The copy for this shell's protocol, hash in lower case. Only a 404 deletes the stored copy. */
     private fun manifestCopy(outcome: SdkCoreFetchOutcome, update: Update): SdkCoreManifestCopy? {
         val answer = outcome as? SdkCoreFetchOutcome.Answer
         log(
@@ -333,7 +321,7 @@ internal class SdkCoreLoader(
         return false
     }
 
-    /** Checks the download against the manifest's hash and stores it. Null when nothing was stored. */
+    /** Null when nothing was stored. */
     private fun checkAndStore(
         outcome: SdkCoreFetchOutcome,
         copy: SdkCoreManifestCopy,
@@ -360,7 +348,6 @@ internal class SdkCoreLoader(
         )
     }
 
-    /** The downloaded bytes, if the download succeeded and its SHA-256 is the manifest's. */
     private fun checkedBytes(
         outcome: SdkCoreFetchOutcome,
         copy: SdkCoreManifestCopy,
@@ -400,7 +387,6 @@ internal class SdkCoreLoader(
         }
     }
 
-    /** What runs instead of a download that failed its check, for the error line. */
     private fun fallback(update: Update): String {
         if (update.isFirstStart) return "the bundled copy runs instead"
         val info = store.copyInfo(update.appUrl) ?: return "the bundled copy stays in use"
@@ -411,7 +397,7 @@ internal class SdkCoreLoader(
         try {
             thread.execute(task)
         } catch (ignored: RejectedExecutionException) {
-            // Never shut down; nothing to run on.
+            // Never shut down.
         }
     }
 
@@ -419,7 +405,7 @@ internal class SdkCoreLoader(
         try {
             thread.schedule(task, delayMs, TimeUnit.MILLISECONDS)
         } catch (ignored: RejectedExecutionException) {
-            // Never shut down; nothing to run on.
+            // Never shut down.
         }
     }
 

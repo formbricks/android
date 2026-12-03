@@ -63,7 +63,7 @@ internal object BundledSdkCore {
 }
 
 internal object SdkCoreHash {
-    /** The lower-case hex SHA-256 of [bytes], as the manifest and `mobile-build.json` write it. */
+    /** Lower-case hex, as the manifest and `mobile-build.json` write it. */
     fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }

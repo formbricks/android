@@ -14,6 +14,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Headers.Companion.toHeaders
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -59,15 +61,13 @@ internal data class SdkCoreOrigin(val scheme: String, val host: String, val port
             val scheme = uri.scheme?.lowercase(Locale.ROOT)
             if (scheme != "https" && scheme != "http") return null
             val host = uri.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
-            val port = if (uri.port != -1) {
-                uri.port
-            } else if (scheme == "https") {
-                443
-            } else {
-                80
-            }
+            val port =
+                uri.port.takeIf { it != -1 } ?: if (scheme == "https") HTTPS_PORT else HTTP_PORT
             return SdkCoreOrigin(scheme, host, port)
         }
+
+        private const val HTTPS_PORT = 443
+        private const val HTTP_PORT = 80
     }
 }
 
@@ -97,26 +97,27 @@ internal fun interface SdkCoreFileFetcher {
  * The Loader's GETs go through the same client, under the same rules.
  */
 internal class OkHttpSdkCoreTransport(
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    client: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
 ) : SdkCoreHttpTransport,
     SdkCoreFileFetcher {
+    // First in line, so every hop is checked before it is sent.
+    private val client = client.newBuilder().apply { interceptors().add(0, ::followSameOrigin) }
+        .build()
+
     override fun perform(request: SdkCoreHttpRequest, done: (SdkCoreHttpOutcome) -> Unit) {
         // `timeoutMs` is a hint: SDK Core owns the timeout and ignores late answers, so this one
         // only has to be later than SDK Core's.
         val timeoutMs = (request.timeoutMs ?: DEFAULT_TIMEOUT_MS) + TIMEOUT_MARGIN_MS
-        execute(
-            request,
-            timeoutMs,
-            onFailure = { done(SdkCoreHttpOutcome.NetworkError) }
-        ) { response ->
-            val body = response.body?.string().orEmpty()
+        execute(request, timeoutMs, { done(SdkCoreHttpOutcome.NetworkError) }) { response ->
             val headers = response.headers.names().associate { name ->
                 name.lowercase(Locale.ROOT) to response.headers.values(name).joinToString(", ")
             }
-            done(SdkCoreHttpOutcome.Answer(response.code, headers, body))
+            done(
+                SdkCoreHttpOutcome.Answer(response.code, headers, response.body?.string().orEmpty())
+            )
         }
     }
 
@@ -127,103 +128,69 @@ internal class OkHttpSdkCoreTransport(
         done: (SdkCoreFetchOutcome) -> Unit
     ) {
         val request = SdkCoreHttpRequest("GET", url, emptyMap(), null, timeoutMs)
-        execute(
-            request,
-            timeoutMs,
-            onFailure = { done(SdkCoreFetchOutcome.NetworkError) }
-        ) { response ->
-            val source = response.body?.source()
-            val bytes = if (source == null) {
-                ByteArray(0)
-            } else {
-                val limit = maxBytes.toLong() + 1
-                source.request(limit)
-                source.buffer.readByteArray(minOf(source.buffer.size, limit))
-            }
-            done(SdkCoreFetchOutcome.Answer(response.code, bytes))
+        execute(request, timeoutMs, { done(SdkCoreFetchOutcome.NetworkError) }) { response ->
+            val limit = maxBytes.toLong() + 1
+            val source = response.body?.source()?.also { it.request(limit) }
+            val bytes = source?.buffer?.let { it.readByteArray(minOf(it.size, limit)) }
+            done(SdkCoreFetchOutcome.Answer(response.code, bytes ?: ByteArray(0)))
         }
     }
 
-    /**
-     * Sends [request], following same-origin redirects, and hands the final response to
-     * [onResponse]. An invalid request, a failed call or a body that fails to read ends in
-     * [onFailure].
-     */
+    /** An invalid request, a failed call or a body that fails to read ends in [onFailure]. */
     private fun execute(
         request: SdkCoreHttpRequest,
         timeoutMs: Long,
         onFailure: () -> Unit,
         onResponse: (Response) -> Unit
     ) {
-        val timed = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         val built = try {
-            build(request.method, request.url, request.headers, request.body)
+            val body = if (request.method == "GET" || request.method == "HEAD") {
+                null
+            } else {
+                request.body.orEmpty().toRequestBody(null)
+            }
+            Request.Builder().url(request.url).headers(request.headers.toHeaders())
+                .method(request.method, body).build()
         } catch (ignored: IllegalArgumentException) {
             onFailure()
             return
         }
-        enqueue(timed, built, request, hops = 0, onFailure, onResponse)
-    }
-
-    private fun enqueue(
-        client: OkHttpClient,
-        built: Request,
-        original: SdkCoreHttpRequest,
-        hops: Int,
-        onFailure: () -> Unit,
-        onResponse: (Response) -> Unit
-    ) {
-        client.newCall(built).enqueue(object : Callback {
+        val timed = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
+        timed.newCall(built).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = onFailure()
 
-            override fun onResponse(call: Call, response: Response) {
-                response.use {
-                    val next = sameOriginRedirect(response, original)
-                    if (next != null && hops < MAX_REDIRECTS) {
-                        enqueue(client, next, original, hops + 1, onFailure, onResponse)
-                        return
-                    }
-                    try {
-                        onResponse(response)
-                    } catch (ignored: IOException) {
-                        onFailure()
-                    }
+            override fun onResponse(call: Call, response: Response) = response.use {
+                try {
+                    onResponse(response)
+                } catch (ignored: IOException) {
+                    onFailure()
                 }
             }
         })
     }
 
-    /** The request a same-origin redirect asks for, or null to hand the response over as it is. */
-    private fun sameOriginRedirect(response: Response, original: SdkCoreHttpRequest): Request? {
-        if (response.code !in REDIRECTS) return null
-        val location = response.header("Location") ?: return null
-        val target = response.request.url.resolve(location)?.toString() ?: return null
-        if (SdkCoreOrigin.of(target) != SdkCoreOrigin.of(original.url)) return null
-        // 307 and 308 repeat the request; the others turn it into a GET, as browsers do.
-        val keepsMethod = response.code == 307 || response.code == 308
-        return if (keepsMethod) {
-            build(original.method, target, original.headers, original.body)
-        } else {
-            build("GET", target, original.headers, null)
+    /** Follows up to [MAX_REDIRECTS] redirects on the request's own origin. */
+    private fun followSameOrigin(chain: Interceptor.Chain): Response {
+        var request = chain.request()
+        var response = chain.proceed(request)
+        repeat(MAX_REDIRECTS) {
+            request = sameOriginRedirect(request, response) ?: return response
+            response.close()
+            response = chain.proceed(request)
         }
+        return response
     }
 
-    private fun build(
-        method: String,
-        url: String,
-        headers: Map<String, String>,
-        body: String?
-    ): Request {
-        val builder = Request.Builder().url(url)
-        headers.forEach { (name, value) -> builder.header(name, value) }
-        val requestBody = if (method == "GET" ||
-            method == "HEAD"
-        ) {
-            null
-        } else {
-            (body ?: "").toRequestBody(null)
+    private fun sameOriginRedirect(request: Request, response: Response): Request? {
+        if (response.code !in REDIRECTS) return null
+        val target = response.header("Location")?.let(request.url::resolve) ?: return null
+        if (SdkCoreOrigin.of(target.toString()) != SdkCoreOrigin.of(request.url.toString())) {
+            return null
         }
-        return builder.method(method, requestBody).build()
+        val next = request.newBuilder().url(target)
+        // 307 and 308 repeat the request; the others turn it into a GET, as browsers do.
+        val keepsMethod = response.code == 307 || response.code == 308
+        return if (keepsMethod) next.build() else next.get().build()
     }
 
     companion object {
@@ -270,26 +237,18 @@ internal class SdkCoreHttpBridge(
                 ?.toLong()
         )
         transport.perform(request) { outcome ->
-            when (outcome) {
-                is SdkCoreHttpOutcome.NetworkError -> reply(networkError(id))
-
-                is SdkCoreHttpOutcome.Answer -> reply(
-                    buildJsonObject {
-                        put("type", "http.response")
-                        put("id", id)
-                        put("status", outcome.status)
-                        put(
-                            "headers",
-                            JsonObject(
-                                outcome.headers.mapValues {
-                                    JsonPrimitive(it.value)
-                                }
-                            )
-                        )
-                        put("body", outcome.body)
-                    }
-                )
-            }
+            val answer =
+                outcome as? SdkCoreHttpOutcome.Answer ?: return@perform reply(networkError(id))
+            val headers = JsonObject(answer.headers.mapValues { JsonPrimitive(it.value) })
+            reply(
+                buildJsonObject {
+                    put("type", "http.response")
+                    put("id", id)
+                    put("status", answer.status)
+                    put("headers", headers)
+                    put("body", answer.body)
+                }
+            )
         }
     }
 

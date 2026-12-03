@@ -65,7 +65,6 @@ internal class SdkCoreCalls(private val warn: (String) -> Unit) {
     /** The call [id] names, which is no longer in flight; null for an id this shell never sent. */
     fun answered(id: String): SdkCoreCall? = inFlight.remove(id)
 
-    /** Ends every call, waiting or in flight, with [code]. */
     fun failAll(code: String, message: String) {
         val calls = takeWaiting() + inFlight.values.toList()
         inFlight.clear()
