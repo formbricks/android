@@ -58,8 +58,6 @@ internal class OldSdkMigration(
         }
     }
 
-    // Reading the old keys
-
     private class Unreadable : Exception()
 
     private fun readOldSdkData(old: Map<String, *>): JsonObject? {

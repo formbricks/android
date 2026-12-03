@@ -51,6 +51,11 @@ detekt {
     source.setFrom("src/main/java", "src/test/java", "src/sharedTest/java", "src/androidTest/java")
 }
 
+// The shell's tests check SDK Core is told the release this build is.
+tasks.withType<Test>().configureEach {
+    systemProperty("formbricks.releaseVersion", project.version.toString())
+}
+
 // Configure JaCoCo version
 jacoco {
     toolVersion = "0.8.11"
@@ -68,11 +73,14 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
+        // SDK Core sees it as `start.sdkVersion`, and the Loader forgets a bad hash when it changes.
+        buildConfigField("String", "SDK_VERSION", "\"${project.version}\"")
     }
 
     buildTypes {
         getByName("debug") {
             enableAndroidTestCoverage = true
+            enableUnitTestCoverage = true
         }
         release {
             isMinifyEnabled = true
@@ -100,6 +108,7 @@ android {
         getByName("androidTest").kotlin.srcDir("src/sharedTest/java")
     }
     buildFeatures {
+        buildConfig = true
         dataBinding = true
         viewBinding = true
     }
@@ -248,8 +257,9 @@ publishing {
 }
 
 // Add JaCoCo tasks
+// The instrumented tests' coverage and the JVM unit tests' together, for Sonar.
 tasks.register<JacocoReport>("jacocoAndroidTestReport") {
-    dependsOn("connectedDebugAndroidTest")
+    dependsOn("connectedDebugAndroidTest", "testDebugUnitTest")
 
     reports {
         xml.required.set(true)
@@ -296,7 +306,8 @@ tasks.register<JacocoReport>("jacocoAndroidTestReport") {
                 "dir" to layout.buildDirectory.get().asFile,
                 "includes" to listOf(
                     "outputs/code_coverage/debugAndroidTest/connected/**/*.ec",
-                    "outputs/code_coverage/debugAndroidTest/connected/**/*.exec"
+                    "outputs/code_coverage/debugAndroidTest/connected/**/*.exec",
+                    "outputs/unit_test_code_coverage/debugUnitTest/*.exec"
                 )
             )
         )

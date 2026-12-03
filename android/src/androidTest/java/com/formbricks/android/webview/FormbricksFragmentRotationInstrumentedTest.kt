@@ -11,9 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A rotation recreates the host, and the FragmentManager then rebuilds [FormbricksFragment] (and
- * its ViewModel) by reflection from the class name. Both classes are internal, so this checks they
- * can still be built that way.
+ * A rotation recreates the host, and the FragmentManager then rebuilds [FormbricksFragment] by
+ * reflection from the class name. The class is internal, so this checks it can still be built
+ * that way.
  *
  * The props stay in [ActiveSurvey], not in the arguments, and a recreation is not the end of the
  * show: only a fragment that goes for good reports it closed.

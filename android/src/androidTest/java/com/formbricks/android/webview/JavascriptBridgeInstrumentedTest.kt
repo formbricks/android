@@ -65,9 +65,10 @@ class JavascriptBridgeInstrumentedTest {
             </script>
         """.trimIndent()
 
+        lateinit var webView: WebView
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val webView = WebView(activity)
+                webView = WebView(activity)
                 activity.setContentView(webView)
                 webView.settings.javaScriptEnabled = true
                 webView.addJavascriptInterface(
@@ -87,6 +88,9 @@ class JavascriptBridgeInstrumentedTest {
                 "the survey's close never reached the SDK",
                 callback.closed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             )
+            // A WebView left alive without a renderer-crash handler would take the test process
+            // down when a later test kills the shared renderer.
+            scenario.onActivity { webView.destroy() }
         }
 
         assertEquals(

@@ -22,13 +22,11 @@ internal interface SdkCoreStorage {
 }
 
 /**
- * `formbricks-android` in the SDK's existing `formbricks_prefs` file, which only Formbricks
- * writes. Written with `commit`, on the shell's own thread: SDK Core's saves must land in the
- * order it sent them, and a failed write is logged.
+ * `formbricks-android` in the SDK's existing `formbricks_prefs` file. Written with `commit`, on the
+ * shell's own thread: SDK Core's saves must land in the order it sent them.
  *
- * `formbricks-android-migrated` next to it is the migration marker (spec section 4): written with
- * the first save, in the same commit, and never removed, so a reset that removes
- * `formbricks-android` can't bring the Old SDK data back ([OldSdkMigration]).
+ * The migration marker `formbricks-android-migrated` rides the first save's commit and is never
+ * removed, so a reset can't bring the Old SDK data back ([OldSdkMigration]).
  */
 // UseKtx: the KTX `edit {}` drops `commit()`'s result, which is what tells a failed write.
 @SuppressLint("UseKtx")

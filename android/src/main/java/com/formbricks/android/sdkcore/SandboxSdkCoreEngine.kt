@@ -27,8 +27,6 @@ import java.util.concurrent.TimeUnit
  *   script's promise resolves, which happens only after `onmessage` is set.
  * - The isolate has no `setTimeout`. The start script defines it as frames this class answers
  *   from its own single thread, so callbacks run on a later turn and in delay order.
- * - A sandbox or isolate that dies (crash, out of memory, killed) ends in [Listener.onFailure],
- *   never in an exception on the app's threads.
  */
 internal class SandboxSdkCoreEngine(private val context: Context) : SdkCoreEngine {
     override val name: String = NAME
@@ -101,14 +99,16 @@ internal class SandboxSdkCoreEngine(private val context: Context) : SdkCoreEngin
             fail("this JavaScriptSandbox has no message ports")
             return
         }
-        synchronized(lock) {
+        val current = synchronized(lock) {
             if (isClosed) {
                 created.close()
                 return
             }
             isolate = created
             port = createdPort
+            listener
         }
+        current?.onCodeWillRun()
 
         val evaluation = created.evaluateJavaScriptAsync(
             SdkCoreBootstrap.sandboxScript(code, PORT_NAME)
@@ -237,7 +237,6 @@ internal class SandboxSdkCoreEngine(private val context: Context) : SdkCoreEngin
     }
 }
 
-/** Gets the live sandbox, or null and why. */
 internal typealias OnConnected = (JavaScriptSandbox?, String?) -> Unit
 
 /**
@@ -320,7 +319,6 @@ internal object SdkCoreSandbox {
         }
     }
 
-    /** Whether the connected sandbox has every feature in [requiredFeatures]. */
     fun supportsSdkCore(connected: JavaScriptSandbox): Boolean =
         requiredFeatures.all { connected.isFeatureSupported(it) }
 }

@@ -11,17 +11,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * A view model for the Formbricks WebView.
- * It generates the HTML string with the necessary data to render the survey: SDK Core's
- * `survey.show` props, passed to the renderer unchanged apart from the fields a shell may add
- * (see [rendererProps]).
+ * Builds the survey page from SDK Core's `survey.show` props, passed to the renderer unchanged
+ * apart from what [rendererProps] adds.
  */
 internal class FormbricksViewModel : ViewModel() {
     public var html: MutableLiveData<String> = MutableLiveData<String>()
 
-    /**
-     * The HTML template to render the Formbricks WebView.
-     */
     private val htmlTemplate = """
  <!doctype html>
         <html>

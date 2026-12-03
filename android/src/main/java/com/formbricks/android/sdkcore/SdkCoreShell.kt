@@ -1,5 +1,6 @@
 package com.formbricks.android.sdkcore
 
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
@@ -18,30 +19,22 @@ import kotlinx.serialization.json.put
 internal enum class SdkCoreLogLevel { ERROR, WARN, INFO, DEBUG }
 
 /**
- * The Android shell around SDK Core (spec sections 3, 5 and 7). It runs SDK Core in an engine
- * ([SdkCoreEngine]) and does only what SDK Core asks: save a string, make an HTTP call to the app
- * URL's origin, show a survey and write a log line. Every rule about surveys, users and the
- * workspace lives in SDK Core.
+ * The Android shell around SDK Core (spec sections 3, 5 and 7). It runs SDK Core in an engine and
+ * does only what SDK Core asks: save a string, make an HTTP call to the app URL's origin, show a
+ * survey and write a log line. Every rule about surveys, users and the workspace lives in SDK Core.
  *
- * All state lives on one serial thread: `receive` is called from it and every message from SDK
- * Core is handled on it, never while JS is on the stack.
- *
- * Lifecycle:
- * - [start] asks the Loader ([SdkCoreLoading]) which copy to run (a downloaded one or the bundled
- *   one), starts it and sends `start`. Calls made before `ready` wait here, up to 100; the oldest is
- *   dropped with a warning.
- * - A downloaded copy that cannot start, throws during `start`, sends no `ready` within 10 s, speaks
- *   another protocol, or whose engine dies before `ready` (a crashed sandbox isolate or WebView
- *   renderer) gives way: the shell logs one error and starts the bundled copy in the same session,
- *   and the Loader deletes the downloaded one and marks its hash bad. Waiting calls go to the
- *   bundled copy.
- * - The bundled copy failing the same way, or any engine dying after `ready`, is broken: the shell
- *   logs one error, every waiting call ends as `not_setup`, no survey shows, and the next [start]
- *   (the next `setup`) tries again. The app never crashes.
+ * All state lives on one serial thread, and every message from SDK Core is handled there, never
+ * while JS is on the stack. The app never crashes:
+ * - Calls made before `ready` wait, up to 100; the oldest is dropped with a warning.
+ * - A downloaded copy that throws during `start`, sends no `ready` in time, speaks another
+ *   protocol, or whose engine dies once its code runs, gives way to the bundled copy in the same
+ *   session; the Loader deletes it and marks its hash bad.
+ * - An engine that fails before the code runs, or the bundled copy failing, breaks the shell: one
+ *   error, waiting calls end as `not_setup`, and the next [start] (the next `setup`) tries again.
+ * - An engine that dies after `ready` starts the same copy again, once per setup.
  */
 internal class SdkCoreShell(private val dependencies: Dependencies) {
     class Dependencies(
-        /** Picks the copy to run and hears how it went ([SdkCoreLoader]). */
         val loader: SdkCoreLoading,
         val makeEngine: () -> SdkCoreEngine,
         val storage: SdkCoreStorage,
@@ -53,28 +46,33 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         /** Runs when a `logout` passes through: [OldSdkMigration.clearOldUserKeys]. */
         val clearOldSdkUser: () -> Unit = {},
         val readyTimeoutMs: Long = READY_TIMEOUT_MS,
-        /**
-         * Sees every message sent to SDK Core, for tests. Messages can carry user ids and
-         * attributes, so nothing in the SDK logs them.
-         */
+        /** For tests. Messages carry user ids and attributes, so the SDK never logs them. */
         val observeToCore: (String) -> Unit = {}
     )
 
     enum class State { IDLE, LOADING, READY, BROKEN }
 
+    @Volatile
+    private var shellThread: Thread? = null
     private val thread: ScheduledExecutorService =
         Executors.newSingleThreadScheduledExecutor { runnable ->
-            Thread(runnable, "formbricks-sdk-core").apply { isDaemon = true }
+            Thread(runnable, "formbricks-sdk-core").apply {
+                isDaemon = true
+                shellThread = this
+            }
         }
 
     private var state = State.IDLE
     private var engine: SdkCoreEngine? = null
     private var source: SdkCoreSource? = null
 
-    /**
-     * Bumped whenever an engine starts or goes away, so a late message or HTTP answer from an
-     * earlier engine is dropped.
-     */
+    /** Whether the running copy's code got to run: only then does a failure count against it. */
+    private var codeIsRunning = false
+
+    /** An engine that dies after `ready` is restarted once per setup; the second death breaks it. */
+    private var mayRestart = true
+
+    /** Bumped whenever an engine starts or goes away, so a late answer from an earlier one is dropped. */
     private var generation = 0
     private var appUrl: String? = null
     private var appOrigin: SdkCoreOrigin? = null
@@ -91,7 +89,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         dependencies.log(SdkCoreLogLevel.WARN, it)
     }
 
-    /** One handler per message type SDK Core sends (protocol 1). Unknown types are ignored. */
+    /** Protocol 1. Unknown types are ignored. */
     private val messageHandlers: Map<String, (JsonObject) -> Unit> = mapOf(
         "ready" to ::handleReady,
         "storage.save" to { message -> message.string("value")?.let(dependencies.storage::save) },
@@ -151,10 +149,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         }
     }
 
-    /**
-     * Stops SDK Core at once, as an app that quits does, and ends the shell's thread. Saved data
-     * stays. For tests, which start a new shell on the same storage.
-     */
+    /** Stops SDK Core at once, as an app that quits does; saved data stays. For tests. */
     fun shutDown() {
         try {
             thread.submit {
@@ -180,18 +175,21 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         }
     }
 
-    // Starting and stopping
-
-    /** Asks the Loader for a copy; calls wait meanwhile. A pick that comes back after a shutdown is dropped. */
+    /** Calls wait while the Loader picks; a pick that comes back after a shutdown is dropped. */
     private fun load() {
         generation += 1
         val loadGeneration = generation
         state = State.LOADING
+        mayRestart = true
         dependencies.loader.pickCopy(appUrl.orEmpty()) { picked ->
             enqueue { if (generation == loadGeneration && state == State.LOADING) runCopy(picked) }
         }
     }
 
+    /**
+     * The engine gets the ready timeout to reach [SdkCoreEngine.Listener.onCodeWillRun], and the
+     * copy gets it again from there, so a slow engine never counts against the copy.
+     */
     private fun runCopy(picked: SdkCoreSource?) {
         if (picked == null) {
             breakDown("SDK Core could not start: the bundled copy is missing")
@@ -199,24 +197,32 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         }
         val runGeneration = generation
         source = picked
-        dependencies.loader.willStart(picked)
+        codeIsRunning = false
         val created = dependencies.makeEngine()
         engine = created
+        startReadyTimer(runGeneration, picked)
+        created.start(picked.code, EngineListener(runGeneration, picked))
+    }
 
+    private fun startReadyTimer(runGeneration: Int, picked: SdkCoreSource) {
+        readyTimeout?.cancel(false)
         readyTimeout = try {
             thread.schedule({
-                if (generation == runGeneration && state == State.LOADING) {
-                    sendToCore(buildJsonObject { put("type", "stop") })
-                    copyFailed(
-                        "${describe(picked)} sent no ready within ${dependencies.readyTimeoutMs} ms"
-                    )
-                }
+                if (generation == runGeneration && state == State.LOADING) readyTimedOut(picked)
             }, dependencies.readyTimeoutMs, TimeUnit.MILLISECONDS)
         } catch (ignored: RejectedExecutionException) {
             null
         }
+    }
 
-        created.start(picked.code, EngineListener(runGeneration))
+    private fun readyTimedOut(picked: SdkCoreSource) {
+        val waited = "within ${dependencies.readyTimeoutMs} ms"
+        if (!codeIsRunning) {
+            breakDown("The engine did not start $waited")
+            return
+        }
+        sendToCore(buildJsonObject { put("type", "stop") })
+        copyFailed("${describe(picked)} sent no ready $waited")
     }
 
     /**
@@ -246,7 +252,21 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     }
 
     /** Engine callbacks, moved onto the shell's thread and dropped once their engine has gone. */
-    private inner class EngineListener(private val runGeneration: Int) : SdkCoreEngine.Listener {
+    private inner class EngineListener(
+        private val runGeneration: Int,
+        private val picked: SdkCoreSource
+    ) : SdkCoreEngine.Listener {
+        /**
+         * Waits on the shell's thread, so the crash-guard note is on disk before the code runs and
+         * an engine that has gone meanwhile writes none.
+         */
+        override fun onCodeWillRun() = onShellThreadAndWait {
+            if (state != State.LOADING) return@onShellThreadAndWait
+            dependencies.loader.willStart(picked)
+            codeIsRunning = true
+            startReadyTimer(runGeneration, picked)
+        }
+
         override fun onStarted() = onShellThread {
             if (state != State.LOADING) return@onShellThread
             sendToCore(
@@ -262,28 +282,59 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
 
         override fun onThrow(message: String) = onShellThread {
             if (state == State.LOADING) {
-                copyFailed("${source?.let(::describe) ?: "SDK Core"} threw during start: $message")
+                copyFailed("${describe(picked)} threw during start: $message")
             } else {
                 dependencies.log(SdkCoreLogLevel.ERROR, "SDK Core threw: $message")
             }
         }
 
+        /** Before the code ran it is the engine's failure, not the copy's: no fallback, no bad mark. */
         override fun onFailure(reason: String) = onShellThread {
-            val failure = "${source?.let(::describe) ?: "SDK Core"} stopped: $reason"
-            if (state == State.LOADING) copyFailed(failure) else breakDown(failure)
+            val failure = "${describe(picked)} stopped: $reason"
+            when {
+                state == State.READY -> engineDied(failure)
+                codeIsRunning -> copyFailed(failure)
+                else -> breakDown("The engine could not start: $reason")
+            }
         }
 
-        private fun onShellThread(task: () -> Unit) = enqueue {
-            if (generation == runGeneration && (state == State.LOADING || state == State.READY)) {
-                task()
+        private fun isCurrent() =
+            generation == runGeneration && (state == State.LOADING || state == State.READY)
+
+        private fun onShellThread(task: () -> Unit) = enqueue { if (isCurrent()) task() }
+
+        private fun onShellThreadAndWait(task: () -> Unit) {
+            if (Thread.currentThread() === shellThread) {
+                if (isCurrent()) task()
+                return
+            }
+            try {
+                thread.submit { if (isCurrent()) task() }.get()
+            } catch (ignored: RejectedExecutionException) {
+                // Shut down; the engine is closing.
+            } catch (ignored: ExecutionException) {
+                // The task's own failure; nothing to wait for.
+            } catch (ignored: InterruptedException) {
+                Thread.currentThread().interrupt()
             }
         }
     }
 
-    /**
-     * The copy is unusable: one error, every waiting call ends as `not_setup`, and the next start
-     * tries again. The app carries on without surveys.
-     */
+    /** The copy ran fine until its engine died (a killed sandbox or renderer): run it again, once. */
+    private fun engineDied(failure: String) {
+        val running = source
+        if (!mayRestart || running == null) {
+            breakDown(failure)
+            return
+        }
+        mayRestart = false
+        dependencies.log(SdkCoreLogLevel.ERROR, "$failure. SDK Core starts again.")
+        tearDownEngine(sendStop = false)
+        calls.failAll(SdkCoreCommandResult.NOT_SETUP, failure)
+        state = State.LOADING
+        runCopy(running)
+    }
+
     private fun breakDown(reason: String) {
         dependencies.log(SdkCoreLogLevel.ERROR, "$reason. Surveys stay off until the next setup.")
         tearDownEngine(sendStop = false)
@@ -302,8 +353,6 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     }
 
     private fun describe(copy: SdkCoreSource) = "SDK Core ${copy.version} (${copy.kind.label})"
-
-    // Commands
 
     private fun send(call: SdkCoreCall) {
         calls.sent(call)
@@ -331,8 +380,6 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
             )
         )
     }
-
-    // Messages
 
     private fun sendToCore(message: JsonObject) {
         val current = engine ?: return

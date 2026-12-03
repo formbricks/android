@@ -179,7 +179,7 @@ jobs:
           done
 
       # jacocoAndroidTestReport runs connectedDebugAndroidTest, then writes the coverage report
-      # the sonarqube job reads.
+      # the sonarqube job reads, with the JVM unit tests' coverage from the step above.
       - name: Run instrumented tests on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -199,6 +199,7 @@ jobs:
           name: android-test-results
           path: |
             android/build/outputs/androidTest-results/connected
+            android/build/test-results/testDebugUnitTest
             android/build/reports/jacoco/jacocoAndroidTestReport/jacocoAndroidTestReport.xml
           if-no-files-found: ignore
           retention-days: 7
@@ -304,7 +305,7 @@ jobs:
             -Dsonar.projectKey=formbricks_android
             -Dsonar.java.binaries=android/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes
             -Dsonar.sources=android/src/main/java
-            -Dsonar.tests=android/src/androidTest/java
+            -Dsonar.tests=android/src/test/java,android/src/sharedTest/java,android/src/androidTest/java
             -Dsonar.coverage.jacoco.xmlReportPaths=android/build/reports/jacoco/jacocoAndroidTestReport/jacocoAndroidTestReport.xml
             -Dsonar.qualitygate.wait=true
 

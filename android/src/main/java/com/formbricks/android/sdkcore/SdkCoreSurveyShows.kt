@@ -55,12 +55,12 @@ internal class SdkCoreSurveyShows(
     fun show(message: JsonObject) {
         val id = message.string("id") ?: return
         if (openShowId != null) {
-            send(ended(id, "survey.failed", "busy"))
+            send(ended(id, FAILED, "busy"))
             return
         }
         val props = message["props"] as? JsonObject
         if (props == null) {
-            send(ended(id, "survey.failed", "survey.show carried no props"))
+            send(ended(id, FAILED, "survey.show carried no props"))
             return
         }
         openShowId = id
@@ -70,7 +70,7 @@ internal class SdkCoreSurveyShows(
 
     fun close(message: JsonObject) {
         val id = message.string("id") ?: return
-        end(id, "survey.closed", null)
+        end(id, CLOSED, null)
     }
 
     fun update(message: JsonObject) {
@@ -90,9 +90,9 @@ internal class SdkCoreSurveyShows(
     private fun handle(event: SurveyShowEvent, showId: String, eventEpoch: Int) {
         if (eventEpoch != epoch) return
         when (event) {
-            is SurveyShowEvent.Closed -> end(showId, "survey.closed", null)
+            is SurveyShowEvent.Closed -> end(showId, CLOSED, null)
 
-            is SurveyShowEvent.Failed -> end(showId, "survey.failed", event.reason)
+            is SurveyShowEvent.Failed -> end(showId, FAILED, event.reason)
 
             is SurveyShowEvent.DisplayCreated -> if (openShowId == showId) {
                 send(
@@ -130,5 +130,10 @@ internal class SdkCoreSurveyShows(
         put("type", type)
         put("id", id)
         if (responseId != null) put("responseId", responseId)
+    }
+
+    private companion object {
+        const val FAILED = "survey.failed"
+        const val CLOSED = "survey.closed"
     }
 }

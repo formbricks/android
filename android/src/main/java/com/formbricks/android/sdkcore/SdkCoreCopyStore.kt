@@ -19,10 +19,7 @@ internal data class SdkCoreStoredCopy(
     val sha256: String
 )
 
-/**
- * The one hash the Loader never downloads again, and the SDK release that marked it: a new release
- * may run that copy fine, so it forgets the mark.
- */
+/** The one hash the Loader never downloads again, and the SDK release that marked it. */
 internal data class SdkCoreBadCopy(val sha256: String, val sdkVersion: String)
 
 /**
@@ -37,16 +34,17 @@ internal data class SdkCoreBadCopy(val sha256: String, val sdkVersion: String)
  *
  * Not thread-safe: the Loader uses it on its own thread only.
  */
-internal class SdkCoreCopyStore(private val root: () -> File?) {
-    /** The folder for [appUrl]. Named by a hash, so any app URL makes a safe file name. */
+internal class SdkCoreCopyStore(
+    private val warn: (String) -> Unit = {},
+    private val root: () -> File?
+) {
+    /** Named by a hash, so any app URL makes a safe file name. */
     fun folder(appUrl: String): File? {
         val key = SdkCoreHash.sha256(
             SdkCoreAppUrl.normalized(appUrl).toByteArray()
         ).take(KEY_LENGTH)
         return root()?.let { File(it, key) }
     }
-
-    // The stored copy
 
     fun copyInfo(appUrl: String): SdkCoreStoredCopy? = readJson(INFO_FILE, appUrl)?.let { json ->
         SdkCoreStoredCopy(
@@ -84,11 +82,9 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
 
     fun deleteCopy(appUrl: String) {
         val folder = folder(appUrl) ?: return
-        File(folder, INFO_FILE).delete()
+        remove(File(folder, INFO_FILE))
         removeCodeFiles(folder, except = null)
     }
-
-    // The bad hash
 
     fun badCopy(appUrl: String): SdkCoreBadCopy? = readJson(BAD_FILE, appUrl)?.let { json ->
         val sha256 = json.string("sha256")
@@ -109,10 +105,8 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
     }
 
     fun clearBadCopy(appUrl: String) {
-        folder(appUrl)?.let { File(it, BAD_FILE).delete() }
+        folder(appUrl)?.let { remove(File(it, BAD_FILE)) }
     }
-
-    // The crash-guard note
 
     /** The hash of the stored copy that was starting and has not sent `ready` since. */
     fun startingNote(appUrl: String): String? = try {
@@ -130,10 +124,8 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
     }
 
     fun clearStartingNote(appUrl: String) {
-        folder(appUrl)?.let { File(it, NOTE_FILE).delete() }
+        folder(appUrl)?.let { remove(File(it, NOTE_FILE)) }
     }
-
-    // Files
 
     private fun makeFolder(appUrl: String): File {
         val folder = folder(appUrl) ?: throw IOException("The SDK has no files folder yet")
@@ -141,12 +133,11 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
         return folder
     }
 
-    /** Writes a temporary file next to [target] and renames it over [target]. */
     private fun writeAtomically(target: File, bytes: ByteArray) {
         val temporary = File(target.parentFile, "${target.name}.tmp")
         temporary.writeBytes(bytes)
         if (!temporary.renameTo(target)) {
-            temporary.delete()
+            remove(temporary)
             throw IOException("Could not write $target")
         }
     }
@@ -163,7 +154,12 @@ internal class SdkCoreCopyStore(private val root: () -> File?) {
     private fun removeCodeFiles(folder: File, except: String?) {
         folder.listFiles()
             ?.filter { it.name.endsWith(".$CODE_EXTENSION") && it.name != except }
-            ?.forEach { it.delete() }
+            ?.forEach(::remove)
+    }
+
+    /** A file left behind is logged: a stale note or copy would be read again on the next start. */
+    private fun remove(file: File) {
+        if (!file.delete() && file.exists()) warn("Could not delete $file")
     }
 
     companion object {

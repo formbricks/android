@@ -23,8 +23,6 @@ import androidx.annotation.VisibleForTesting
  * - SDK Core and the shell's helpers go in with one `evaluateJavascript`. JS reaches the shell
  *   through [Host], a `@JavascriptInterface`; the shell reaches JS by calling one global with
  *   `evaluateJavascript`, which does not wait for promises, so nothing here needs a result.
- * - A renderer that crashes or is killed (`onRenderProcessGone`) is handled: the WebView is
- *   dropped and the shell is told, and the app carries on.
  *
  * A WebView is main-thread only, so every call to it is posted to the main looper, in order.
  */
@@ -72,6 +70,8 @@ internal class WebViewSdkCoreEngine(private val context: Context) : SdkCoreEngin
         override fun onPageFinished(view: WebView, url: String?) {
             if (injected) return
             injected = true
+            val current = synchronized(lock) { if (isClosed) null else listener } ?: return
+            current.onCodeWillRun()
             val script = SdkCoreBootstrap.webViewScript(code, HOST_NAME, DELIVER_NAME)
             view.evaluateJavascript(script) { result ->
                 // A file that does not parse never reaches its end, so neither STARTED nor FAILED

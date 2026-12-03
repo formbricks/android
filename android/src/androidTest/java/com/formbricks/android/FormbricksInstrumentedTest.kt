@@ -44,7 +44,6 @@ class FormbricksInstrumentedTest {
     @Before
     fun setUp() {
         Formbricks.isInitialized = false
-        Formbricks.language = "default"
         Appearance.reset()
         Formbricks.shell = SdkCoreShell(
             SdkCoreShell.Dependencies(
@@ -97,7 +96,6 @@ class FormbricksInstrumentedTest {
 
         val names = commands(3).map { it.first }
         assertEquals(listOf("setEmbeddedData", "setAppearance", "setup"), names)
-        assertEquals("default", Formbricks.language)
     }
 
     @Test
@@ -137,7 +135,6 @@ class FormbricksInstrumentedTest {
             },
             sent[2].second
         )
-        assertEquals("de", Formbricks.language)
         assertTrue(Formbricks.isInitialized)
     }
 
@@ -258,7 +255,6 @@ class FormbricksInstrumentedTest {
             },
             sent[4].second
         )
-        assertEquals("fr", Formbricks.language)
     }
 
     // workspaceId / environmentId
@@ -272,11 +268,6 @@ class FormbricksInstrumentedTest {
         setUpSdk(config)
 
         assertTrue(Formbricks.isInitialized)
-        assertEquals(
-            "environmentId should be stored as workspaceId",
-            legacyId,
-            Formbricks.workspaceId
-        )
         assertEquals(JsonPrimitive(legacyId), lastArgs("setup", 1)["workspaceId"])
         assertTrue(config.usedDeprecatedEnvironmentId)
     }
@@ -288,17 +279,7 @@ class FormbricksInstrumentedTest {
         setUpSdk(config)
 
         assertTrue(Formbricks.isInitialized)
-        assertEquals(WORKSPACE_ID, Formbricks.workspaceId)
         assertFalse(config.usedDeprecatedEnvironmentId)
-    }
-
-    /** The legacy `Formbricks.environmentId` accessor still returns the canonical id. */
-    @Suppress("DEPRECATION")
-    @Test
-    fun testLegacyEnvironmentIdAccessorMirrorsWorkspaceId() {
-        setUpSdk()
-        assertEquals(WORKSPACE_ID, Formbricks.environmentId)
-        assertEquals(Formbricks.workspaceId, Formbricks.environmentId)
     }
 
     private companion object {

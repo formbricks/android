@@ -147,6 +147,27 @@ class SdkCoreShellTest {
     }
 
     @Test
+    fun theReadyTimerStartsWhenTheCodeIsAboutToRunNotWhenTheEngineIsMade() {
+        nextEngine = { PuppetSdkCoreEngine(connectDelayMs = 300, readyDelayMs = 300) }
+        val shell = makeShell(readyTimeoutMs = 500)
+        shell.start(APP_URL, loggingEnabled = false)
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("track"))
+        assertEquals(emptyList<String>(), logs.messages(SdkCoreLogLevel.ERROR))
+    }
+
+    @Test
+    fun anEngineThatNeverGetsToTheCodeBreaksTheShellAfterTheTimeout() {
+        nextEngine = { PuppetSdkCoreEngine(hangsConnecting = true) }
+        val shell = makeShell(readyTimeoutMs = 200)
+        shell.start(APP_URL, loggingEnabled = false)
+        assertTrue(shell.callAndWait("track", timeoutMs = 5_000).isNotSetup())
+        assertEquals(SdkCoreShell.State.BROKEN, shell.settled())
+        assertTrue(
+            logs.messages(SdkCoreLogLevel.ERROR).single().contains("engine did not start within")
+        )
+    }
+
+    @Test
     fun aMissingBundledCopyBreaksTheCopy() {
         source = null
         val shell = makeShell()
@@ -199,7 +220,7 @@ class SdkCoreShellTest {
     }
 
     @Test
-    fun anEngineThatDiesAfterReadyBreaksTheCopyWithoutCrashingAndTheNextStartRetries() {
+    fun anEngineThatDiesAfterReadyRestartsOnce() {
         val shell = startedShell()
         shell.emit(
             message("survey.show") {
@@ -207,16 +228,33 @@ class SdkCoreShellTest {
                 put("props", JsonObject(emptyMap()))
             }
         )
+        engine().listener?.onFailure("the JavaScriptSandbox isolate stopped")
+
+        assertEquals(SdkCoreShell.State.READY, shell.settled())
+        assertEquals(2, engines.size)
+        assertEquals("an open survey goes with its engine", 1, presenter.dismissCount)
+        assertEquals("start", engine().received.first().string("type"))
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("track"))
+        assertEquals(
+            1,
+            logs.messages(SdkCoreLogLevel.ERROR).count { it.contains("isolate stopped") }
+        )
+    }
+
+    @Test
+    fun aSecondDeathBreaksTheCopyWithoutCrashingAndTheNextStartRetries() {
+        val shell = startedShell()
         engine().listener?.onFailure("the WebView renderer crashed")
+        assertEquals(SdkCoreShell.State.READY, shell.settled())
+        engine().listener?.onFailure("the WebView renderer crashed again")
 
         assertEquals(SdkCoreShell.State.BROKEN, shell.settled())
-        assertTrue(logs.messages(SdkCoreLogLevel.ERROR).single().contains("renderer crashed"))
-        assertEquals("an open survey goes with its engine", 1, presenter.dismissCount)
+        assertTrue(logs.messages(SdkCoreLogLevel.ERROR).last().contains("crashed again"))
         assertTrue(shell.callAndWait("track").isNotSetup())
 
         shell.start(APP_URL, loggingEnabled = false)
         assertEquals(SdkCoreShell.State.READY, shell.settled())
-        assertEquals(2, engines.size)
+        assertEquals(3, engines.size)
     }
 
     @Test

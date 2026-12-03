@@ -138,8 +138,14 @@ internal data class FakeCopy(
 internal fun sha256Hex(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-/** Plays a [FakeCopy] with a [PuppetSdkCoreEngine], for the JVM tests. */
-internal class FakeCopyEngine : SdkCoreEngine {
+/**
+ * Plays a [FakeCopy] with a [PuppetSdkCoreEngine], for the JVM tests. [engineFailure] and
+ * [hangsConnecting] make the engine itself fail or stall before the copy's code runs.
+ */
+internal class FakeCopyEngine(
+    private val engineFailure: String? = null,
+    private val hangsConnecting: Boolean = false
+) : SdkCoreEngine {
     @Volatile
     private var delegate: SdkCoreEngine? = null
 
@@ -147,15 +153,18 @@ internal class FakeCopyEngine : SdkCoreEngine {
 
     override fun start(code: String, listener: SdkCoreEngine.Listener) {
         val copy = FakeCopy.parse(code)
-        if (copy == null) {
+        if (copy == null && engineFailure == null && !hangsConnecting) {
+            listener.onCodeWillRun()
             listener.onFailure("the file does not define formbricksSdkCore.createSdkCore")
             return
         }
         val puppet = PuppetSdkCoreEngine(
-            readyProtocol = copy.readyProtocol.takeIf { copy.onStart == FakeCopy.OnStart.READY },
-            throwsOnStart = copy.onStart == FakeCopy.OnStart.THROW,
-            coreVersion = copy.version,
-            diesOnStart = copy.onStart == FakeCopy.OnStart.DIE
+            readyProtocol = copy?.readyProtocol?.takeIf { copy.onStart == FakeCopy.OnStart.READY },
+            startFailure = engineFailure,
+            throwsOnStart = copy?.onStart == FakeCopy.OnStart.THROW,
+            coreVersion = copy?.version.orEmpty(),
+            diesOnStart = copy?.onStart == FakeCopy.OnStart.DIE,
+            hangsConnecting = hangsConnecting
         )
         delegate = puppet
         puppet.start(code, listener)

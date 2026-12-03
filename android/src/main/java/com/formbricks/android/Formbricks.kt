@@ -38,33 +38,17 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Keep
-// The SDK's public API: every entry point a host app calls is a function on this object.
-//
-// Every method hands its call to SDK Core, which runs in a JavaScript engine inside SdkCoreShell
-// and decides which survey shows; this object only converts native types, keeps the
-// FragmentManager surveys show in, and maps SDK Core's errors onto the existing error types, which
-// it logs.
+// The SDK's public API. Every method hands its call to SDK Core (SdkCoreShell), which decides which
+// survey shows; this object only converts native types, keeps the FragmentManager and logs SDK
+// Core's errors as the existing error types.
 @Suppress("TooManyFunctions")
 public object Formbricks {
     internal lateinit var applicationContext: Context
 
-    internal lateinit var workspaceId: String
     internal lateinit var appUrl: String
-    internal var language: String = "default"
     internal var loggingEnabled: Boolean = true
     private var fragmentManager: FragmentManager? = null
     internal var isInitialized = false
-
-    /** Backward-compatible alias for [workspaceId]. */
-    @Deprecated(
-        message = "Use workspaceId instead. environmentId will be removed in a future version.",
-        replaceWith = ReplaceWith("workspaceId")
-    )
-    internal var environmentId: String
-        get() = workspaceId
-        set(value) {
-            workspaceId = value
-        }
 
     /**
      * Initializes the Formbricks SDK with the given [Context] config [FormbricksConfig].
@@ -112,7 +96,6 @@ public object Formbricks {
         applicationContext = context.applicationContext
 
         appUrl = config.appUrl
-        workspaceId = config.workspaceId
         loggingEnabled = config.loggingEnabled
         fragmentManager = config.fragmentManager
 
@@ -134,7 +117,6 @@ public object Formbricks {
         )
         config.userId?.let { send("setUserId", buildJsonObject { put("userId", it) }) }
         config.attributes?.takeIf { it.isNotEmpty() }?.let { sendAttributes(it) }
-        config.attributes?.get("language")?.stringValue?.let { language = it }
 
         isInitialized = true
     }
@@ -255,7 +237,6 @@ public object Formbricks {
      */
     public fun setLanguage(language: String) {
         if (!requireInitialized()) return
-        Formbricks.language = language
         send("setLanguage", buildJsonObject { put("language", language) })
     }
 
@@ -399,8 +380,6 @@ public object Formbricks {
         this.fragmentManager = fragmentManager
     }
 
-    // SDK Core
-
     /** One shell for the app's life. A `var` only so tests can run it on a fake SDK Core. */
     internal var shell: SdkCoreShell = makeLiveShell()
 
@@ -426,7 +405,9 @@ public object Formbricks {
         return SdkCoreShell(
             SdkCoreShell.Dependencies(
                 loader = SdkCoreLoader(
-                    store = SdkCoreCopyStore { SdkCoreCopyStore.defaultRoot(applicationContext) },
+                    store = SdkCoreCopyStore({ log(SdkCoreLogLevel.WARN, it) }) {
+                        SdkCoreCopyStore.defaultRoot(applicationContext)
+                    },
                     fetcher = transport,
                     bundled = { BundledSdkCore.load(applicationContext) },
                     log = ::log
@@ -435,7 +416,10 @@ public object Formbricks {
                 storage = storage,
                 transport = transport,
                 // Read when a survey shows, so a FragmentManager handed over since is the one used.
-                presenter = FragmentSurveyPresenter { fragmentManager },
+                presenter = FragmentSurveyPresenter(
+                    fragmentManager = { fragmentManager },
+                    appUrl = { if (::appUrl.isInitialized) appUrl else null }
+                ),
                 log = ::log,
                 oldSdkData = migration::handOver,
                 clearOldSdkUser = migration::clearOldUserKeys
@@ -459,7 +443,6 @@ public object Formbricks {
         return isInitialized
     }
 
-    /** Sends a command and logs a failure as the error it maps to. */
     private fun send(name: String, args: JsonObject = JsonObject(emptyMap())) {
         shell.call(name, args) { result ->
             if (result is SdkCoreCommandResult.Failure) {
@@ -506,7 +489,6 @@ public object Formbricks {
         is EmbeddedDataValue.DateValue -> JsonPrimitive(value.value.dateString())
     }
 
-    // / Checks if the phone has active network connection
     private fun isInternetAvailable(): Boolean {
         val connectivityManager = applicationContext.getSystemService(
             Context.CONNECTIVITY_SERVICE
