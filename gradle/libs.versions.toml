@@ -20,7 +20,6 @@ androidx-annotation = "1.11.0"
 # cannot read them. scripts/check-kotlin-baseline.py enforces this.
 kotlinx-serialization-json = "1.8.0"
 
-retrofit = "3.0.0"
 # okhttp 5.x pulls in okhttp-android, which needs compileSdk 37; lift with the AGP 9 migration.
 okhttp3 = "4.12.0"
 gson = "2.14.0"
@@ -28,6 +27,13 @@ lifecycleLivedataKtx = "2.9.0"
 lifecycleViewmodelKtx = "2.9.0"
 fragmentKtx = "1.9.1"
 databindingCommon = "8.9.2"
+# Runs SDK Core in a sandboxed V8 isolate where the phone's WebView supports it (spec section 7).
+javascriptengine = "1.1.1"
+# Not used by the SDK's own code: javascriptengine 1.1.1 depends on guava 32.0.1-android, which has
+# a known flaw (GHSA-xxph-c9ww-hj94). Declaring a patched -android build puts it in the published
+# POM, so apps resolve it too, not only this build. Keep it at the `guava` floor below, -android
+# flavour; drop it once javascriptengine ships a patched guava.
+guavaAndroid = "33.7.2-android"
 
 dokka = "2.2.0"
 
@@ -87,10 +93,7 @@ androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "androidx-annotation" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization-json" }
 
-retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
-retrofit-converter-gson = { module = "com.squareup.retrofit2:converter-gson", version.ref = "retrofit" }
-retrofit-converter-scalars = { module = "com.squareup.retrofit2:converter-scalars", version.ref = "retrofit" }
-okhttp3-logging-interceptor = { module = "com.squareup.okhttp3:logging-interceptor", version.ref = "okhttp3" }
+okhttp3 = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp3" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
@@ -98,6 +101,8 @@ androidx-lifecycle-livedata-ktx = { group = "androidx.lifecycle", name = "lifecy
 androidx-lifecycle-viewmodel-ktx = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-ktx", version.ref = "lifecycleViewmodelKtx" }
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragmentKtx" }
 androidx-databinding-common = { group = "androidx.databinding", name = "databinding-common", version.ref = "databindingCommon" }
+androidx-javascriptengine = { group = "androidx.javascriptengine", name = "javascriptengine", version.ref = "javascriptengine" }
+guava-android = { module = "com.google.guava:guava", version.ref = "guavaAndroid" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

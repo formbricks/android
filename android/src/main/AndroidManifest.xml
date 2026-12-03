@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- JavaScriptSandbox declares API 26. The SDK only touches it on API 26 and up
+         (SandboxSdkCoreEngine.mayBeSupported) and uses a hidden WebView below that. -->
+    <uses-sdk tools:overrideLibrary="androidx.javascriptengine" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:networkSecurityConfig="@xml/network_security_config" />

@@ -1,0 +1,40 @@
+package com.formbricks.android.sdkcore
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * The `start` message the Android shell sends. Its shape is pinned by the monorepo fixture
+ * `packages/sdk-core/src/tests/shell-starts/android-2.5.0.json`: SDK Core never sends a shell a
+ * message it didn't list in `features`, so a change here needs a new fixture there.
+ */
+internal object SdkCoreStartMessage {
+    const val PROTOCOL: Int = 1
+    const val PLATFORM: String = "android"
+
+    /** The shell release this code ships in; SDK Core sees it as `start.sdkVersion`. */
+    const val SDK_VERSION: String = "2.5.0"
+
+    /** [oldSdkData] is what the released 2.3 SDK saved, handed over once (ENG-7743). */
+    fun make(saved: String?, oldSdkData: JsonObject?, loggingEnabled: Boolean): JsonObject =
+        buildJsonObject {
+            put("type", "start")
+            put("protocol", PROTOCOL)
+            // The optional messages this shell understands: none yet.
+            put("features", JsonArray(emptyList()))
+            put("platform", PLATFORM)
+            put("sdkVersion", SDK_VERSION)
+            put("saved", saved?.let(::JsonPrimitive) ?: JsonNull)
+            put("logLevel", coreLogLevel(loggingEnabled))
+            // Only the web and Flutter's debug level turn on SDK Core's debug mode.
+            put("debug", false)
+            if (oldSdkData != null) put("oldSdkData", oldSdkData)
+        }
+
+    /** Android's one log setting as SDK Core's `logLevel`: on → debug, off → error. */
+    fun coreLogLevel(loggingEnabled: Boolean): String = if (loggingEnabled) "debug" else "error"
+}

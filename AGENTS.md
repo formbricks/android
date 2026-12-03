@@ -3,8 +3,9 @@
 ## Project Structure & Module Organization
 
 - This repository is a Gradle build with two modules (`settings.gradle.kts`).
-- The published SDK (`com.formbricks:android`) lives in `android`. Its source is under `android/src/main/java/com/formbricks/android`: the public entry point `Formbricks.kt`, plus `manager/`, `network/`, `webview/`, `model/` and `helper/`.
-- SDK tests are instrumented tests in `android/src/androidTest`; there are no JVM unit tests yet.
+- The published SDK (`com.formbricks:android`) lives in `android`. Its source is under `android/src/main/java/com/formbricks/android`: the public entry point `Formbricks.kt`, plus `sdkcore/`, `webview/`, `model/` and `helper/`.
+- `sdkcore/` is the shell around SDK Core, the shared JavaScript that decides which survey to show: it runs SDK Core in an AndroidX JavaScriptSandbox, or in a hidden WebView where the sandbox is not available, and answers its storage, HTTP and survey requests. `android/src/main/assets/formbricks/sdk-core/` holds the bundled copy (`mobile.umd.cjs`) and the `{version, sha256}` it was published with (`mobile-build.json`). Refresh both with `scripts/update-bundled-sdk-core.sh`; its test (`scripts/tests/`) checks the committed file against its hash.
+- SDK tests: JVM unit tests in `android/src/test`, instrumented tests in `android/src/androidTest`, and fakes both use in `android/src/sharedTest`. Engine tests run once per engine (sandbox and WebView).
 - The playground app lives in `playground`. It is a host app for manual testing and the E2E golden journey (`playground/src/androidTest`), and is never published.
 - `android/api/android.api` is the public API baseline. Update it with the Gradle task below, never by hand.
 - `e2e/` holds the E2E harness (`e2e/server` boots a Formbricks server, `e2e/android` runs the journey on an emulator). `scripts/` holds the package check and the release scripts (`scripts/release`). `config/detekt/detekt.yml` is the detekt config.

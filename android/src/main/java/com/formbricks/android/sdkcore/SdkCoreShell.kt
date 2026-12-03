@@ -1,0 +1,359 @@
+package com.formbricks.android.sdkcore
+
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+
+/** The levels the shell logs at, SDK Core's lines included. */
+internal enum class SdkCoreLogLevel { ERROR, WARN, INFO, DEBUG }
+
+/**
+ * The Android shell around SDK Core (spec sections 3, 5 and 7). It runs SDK Core in an engine
+ * ([SdkCoreEngine]) and does only what SDK Core asks: save a string, make an HTTP call to the app
+ * URL's origin, show a survey and write a log line. Every rule about surveys, users and the
+ * workspace lives in SDK Core.
+ *
+ * All state lives on one serial thread: `receive` is called from it and every message from SDK
+ * Core is handled on it, never while JS is on the stack.
+ *
+ * Lifecycle:
+ * - [start] loads the bundled copy and sends `start`. Calls made before `ready` wait here, up to
+ *   100; the oldest is dropped with a warning.
+ * - A copy that cannot start, throws during `start`, sends no `ready` within 10 s, speaks another
+ *   protocol, or whose engine dies, is broken: the shell logs one error, every waiting call ends as
+ *   `not_setup`, no survey shows, and the next [start] (the next `setup`) tries again. The app
+ *   never crashes.
+ */
+internal class SdkCoreShell(private val dependencies: Dependencies) {
+    class Dependencies(
+        val loadSource: () -> SdkCoreSource?,
+        val makeEngine: () -> SdkCoreEngine,
+        val storage: SdkCoreStorage,
+        val transport: SdkCoreHttpTransport,
+        val presenter: SdkCoreSurveyPresenter,
+        val log: (SdkCoreLogLevel, String) -> Unit,
+        /**
+         * What the released 2.3 SDK saved, for `start.oldSdkData`. Always null until the storage
+         * migration (ENG-7743) reads the old keys here.
+         */
+        val oldSdkData: () -> JsonObject? = { null },
+        val readyTimeoutMs: Long = READY_TIMEOUT_MS,
+        /**
+         * Sees every message sent to SDK Core, for tests. Messages can carry user ids and
+         * attributes, so nothing in the SDK logs them.
+         */
+        val observeToCore: (String) -> Unit = {}
+    )
+
+    enum class State { IDLE, LOADING, READY, BROKEN }
+
+    private val thread: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "formbricks-sdk-core").apply { isDaemon = true }
+        }
+
+    private var state = State.IDLE
+    private var engine: SdkCoreEngine? = null
+    private var source: SdkCoreSource? = null
+
+    /**
+     * Bumped whenever an engine starts or goes away, so a late message or HTTP answer from an
+     * earlier engine is dropped.
+     */
+    private var generation = 0
+    private var appOrigin: SdkCoreOrigin? = null
+    private var loggingEnabled = false
+    private var nextCallId = 0
+    private var readyTimeout: ScheduledFuture<*>? = null
+    private val calls = SdkCoreCalls { dependencies.log(SdkCoreLogLevel.WARN, it) }
+    private val surveys = SdkCoreSurveyShows(
+        presenter = dependencies.presenter,
+        post = { task -> enqueue(task) },
+        send = { sendToCore(it) }
+    )
+    private val http = SdkCoreHttpBridge(dependencies.transport) {
+        dependencies.log(SdkCoreLogLevel.WARN, it)
+    }
+
+    /** One handler per message type SDK Core sends (protocol 1). Unknown types are ignored. */
+    private val messageHandlers: Map<String, (JsonObject) -> Unit> = mapOf(
+        "ready" to ::handleReady,
+        "storage.save" to { message -> message.string("value")?.let(dependencies.storage::save) },
+        "storage.remove" to { _ -> dependencies.storage.remove() },
+        "http.request" to ::answerHttp,
+        "command.result" to ::settle,
+        "survey.show" to surveys::show,
+        "survey.close" to surveys::close,
+        "survey.update" to surveys::update,
+        "log" to ::log
+        // `event`: Android has no host events (spec section 3), so they are dropped.
+    )
+
+    /** The state once everything queued so far has run. Blocks until then; never call it on the shell's thread. */
+    val currentState: State
+        get() = try {
+            thread.submit<State> { state }.get()
+        } catch (ignored: RejectedExecutionException) {
+            State.IDLE
+        }
+
+    /** Starts SDK Core for [appUrl], unless it runs already. Only [appUrl]'s origin gets HTTP answers. */
+    fun start(appUrl: String, loggingEnabled: Boolean) {
+        enqueue {
+            appOrigin = SdkCoreOrigin.of(appUrl)
+            this.loggingEnabled = loggingEnabled
+            if (state == State.IDLE || state == State.BROKEN) load()
+        }
+    }
+
+    /**
+     * Sends a command. [completion] runs on the shell's thread with SDK Core's answer, once the
+     * command has really finished; calls made before `ready` wait for it.
+     */
+    fun call(
+        name: String,
+        args: JsonObject = JsonObject(emptyMap()),
+        completion: ((SdkCoreCommandResult) -> Unit)? = null
+    ) {
+        enqueue {
+            nextCallId += 1
+            val call = SdkCoreCall("call-$nextCallId", name, args, completion)
+            when (state) {
+                State.BROKEN -> call.finish(
+                    SdkCoreCommandResult.Failure(
+                        SdkCoreCommandResult.NOT_SETUP,
+                        "SDK Core didn't load"
+                    )
+                )
+
+                State.READY -> send(call)
+
+                State.IDLE, State.LOADING -> calls.wait(call)
+            }
+        }
+    }
+
+    /**
+     * Stops SDK Core at once, as an app that quits does, and ends the shell's thread. Saved data
+     * stays. For tests, which start a new shell on the same storage.
+     */
+    fun shutDown() {
+        try {
+            thread.submit {
+                tearDownEngine(sendStop = true)
+                state = State.IDLE
+                calls.failAll(SdkCoreCommandResult.NOT_SETUP, "Shut down")
+            }.get()
+        } catch (ignored: RejectedExecutionException) {
+            return
+        }
+        thread.shutdown()
+    }
+
+    /**
+     * Runs [task] on the shell's thread. Dropped once the shell is shut down. (Not named `run`: the
+     * standard library's `run` would win inside a nested class and run the task in place.)
+     */
+    private fun enqueue(task: () -> Unit) {
+        try {
+            thread.execute(task)
+        } catch (ignored: RejectedExecutionException) {
+            // Shut down; nothing runs any more.
+        }
+    }
+
+    // Starting and stopping
+
+    private fun load() {
+        generation += 1
+        val loadGeneration = generation
+        state = State.LOADING
+
+        val loaded = dependencies.loadSource()
+        if (loaded == null) {
+            breakDown("SDK Core could not start: the bundled copy is missing")
+            return
+        }
+        source = loaded
+        val created = dependencies.makeEngine()
+        engine = created
+
+        readyTimeout = try {
+            thread.schedule({
+                if (generation == loadGeneration && state == State.LOADING) {
+                    sendToCore(buildJsonObject { put("type", "stop") })
+                    breakDown(
+                        "${describe(loaded)} sent no ready within ${dependencies.readyTimeoutMs} ms"
+                    )
+                }
+            }, dependencies.readyTimeoutMs, TimeUnit.MILLISECONDS)
+        } catch (ignored: RejectedExecutionException) {
+            null
+        }
+
+        created.start(loaded.code, EngineListener(loadGeneration))
+    }
+
+    /** Engine callbacks, moved onto the shell's thread and dropped once their engine has gone. */
+    private inner class EngineListener(private val loadGeneration: Int) : SdkCoreEngine.Listener {
+        override fun onStarted() = onShellThread {
+            if (state != State.LOADING) return@onShellThread
+            sendToCore(
+                SdkCoreStartMessage.make(
+                    saved = dependencies.storage.read(),
+                    oldSdkData = dependencies.oldSdkData(),
+                    loggingEnabled = loggingEnabled
+                )
+            )
+        }
+
+        override fun onMessage(json: String) = onShellThread { handle(json) }
+
+        override fun onThrow(message: String) = onShellThread {
+            if (state == State.LOADING) {
+                breakDown("${source?.let(::describe) ?: "SDK Core"} threw during start: $message")
+            } else {
+                dependencies.log(SdkCoreLogLevel.ERROR, "SDK Core threw: $message")
+            }
+        }
+
+        override fun onFailure(reason: String) = onShellThread {
+            breakDown("${source?.let(::describe) ?: "SDK Core"} stopped: $reason")
+        }
+
+        private fun onShellThread(task: () -> Unit) = enqueue {
+            if (generation == loadGeneration && (state == State.LOADING || state == State.READY)) {
+                task()
+            }
+        }
+    }
+
+    /**
+     * The copy is unusable: one error, every waiting call ends as `not_setup`, and the next start
+     * tries again. The app carries on without surveys.
+     */
+    private fun breakDown(reason: String) {
+        dependencies.log(SdkCoreLogLevel.ERROR, "$reason. Surveys stay off until the next setup.")
+        tearDownEngine(sendStop = false)
+        state = State.BROKEN
+        calls.failAll(SdkCoreCommandResult.NOT_SETUP, reason)
+    }
+
+    private fun tearDownEngine(sendStop: Boolean) {
+        if (sendStop && engine != null) sendToCore(buildJsonObject { put("type", "stop") })
+        readyTimeout?.cancel(false)
+        readyTimeout = null
+        engine?.close()
+        engine = null
+        generation += 1
+        surveys.reset()
+    }
+
+    private fun describe(copy: SdkCoreSource) = "SDK Core ${copy.version} (${copy.kind.label})"
+
+    // Commands
+
+    private fun send(call: SdkCoreCall) {
+        calls.sent(call)
+        sendToCore(
+            buildJsonObject {
+                put("type", "command")
+                put("id", call.id)
+                put("name", call.name)
+                put("args", call.args)
+            }
+        )
+    }
+
+    private fun settle(message: JsonObject) {
+        val call = message.string("id")?.let(calls::answered) ?: return
+        if ((message["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
+            call.finish(SdkCoreCommandResult.Ok)
+            return
+        }
+        val error = message["error"] as? JsonObject
+        call.finish(
+            SdkCoreCommandResult.Failure(
+                code = error?.string("code") ?: "unknown",
+                message = error?.string("message") ?: "SDK Core sent no message"
+            )
+        )
+    }
+
+    // Messages
+
+    private fun sendToCore(message: JsonObject) {
+        val current = engine ?: return
+        val json = message.toString()
+        dependencies.observeToCore(json)
+        current.send(json)
+    }
+
+    private fun handle(json: String) {
+        val message = try {
+            Json.parseToJsonElement(json) as? JsonObject
+        } catch (ignored: SerializationException) {
+            null
+        } ?: return
+        val type = message.string("type") ?: return
+        messageHandlers[type]?.invoke(message)
+    }
+
+    private fun handleReady(message: JsonObject) {
+        if (state != State.LOADING) return
+        readyTimeout?.cancel(false)
+        readyTimeout = null
+        val coreVersion = message.string("coreVersion") ?: "unknown"
+        val kind = source?.kind?.label ?: "unknown"
+        val protocol = (message["protocol"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+        val expected = SdkCoreStartMessage.PROTOCOL
+        if (protocol != expected) {
+            sendToCore(buildJsonObject { put("type", "stop") })
+            breakDown(
+                "Refused SDK Core $coreVersion ($kind): protocol ${protocol ?: "missing"}, " +
+                    "this shell speaks $expected"
+            )
+            return
+        }
+        state = State.READY
+        val engineName = engine?.name ?: "unknown"
+        dependencies.log(
+            SdkCoreLogLevel.INFO,
+            "SDK Core $coreVersion ($kind), protocol $expected, engine $engineName"
+        )
+        calls.takeWaiting().forEach(::send)
+    }
+
+    private fun log(message: JsonObject) {
+        val text = message.string("message") ?: return
+        val level = when (message.string("level")) {
+            "error" -> SdkCoreLogLevel.ERROR
+            "warn" -> SdkCoreLogLevel.WARN
+            "info" -> SdkCoreLogLevel.INFO
+            else -> SdkCoreLogLevel.DEBUG
+        }
+        dependencies.log(level, text)
+    }
+
+    /** An answer for an engine that has gone since is dropped; SDK Core ignores late answers anyway. */
+    private fun answerHttp(message: JsonObject) {
+        val requestGeneration = generation
+        http.answer(message, appOrigin) { response ->
+            enqueue { if (generation == requestGeneration) sendToCore(response) }
+        }
+    }
+
+    companion object {
+        const val READY_TIMEOUT_MS: Long = 10_000
+    }
+}

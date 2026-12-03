@@ -48,7 +48,7 @@ ktlint {
 detekt {
     buildUponDefaultConfig.set(true)
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    source.setFrom("src/main/java", "src/androidTest/java")
+    source.setFrom("src/main/java", "src/test/java", "src/sharedTest/java", "src/androidTest/java")
 }
 
 // Configure JaCoCo version
@@ -93,6 +93,11 @@ android {
             pickFirsts += "**/formbrickssdk/DataBinderMapperImpl.java"
             pickFirsts += "**/formbrickssdk/DataBinderMapperImpl.class"
         }
+    }
+    // The shell's test fakes serve both the JVM tests and the instrumented ones.
+    sourceSets {
+        getByName("test").kotlin.srcDir("src/sharedTest/java")
+        getByName("androidTest").kotlin.srcDir("src/sharedTest/java")
     }
     buildFeatures {
         dataBinding = true
@@ -152,10 +157,7 @@ dependencies {
     implementation(libs.androidx.appcompat)
 
     implementation(libs.gson)
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.converter.gson)
-    implementation(libs.retrofit.converter.scalars)
-    implementation(libs.okhttp3.logging.interceptor)
+    implementation(libs.okhttp3)
 
     implementation(libs.material)
 
@@ -164,6 +166,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.databinding.common)
+    implementation(libs.androidx.javascriptengine)
+    // Raises javascriptengine's guava in apps too (see `guavaAndroid` in libs.versions.toml).
+    implementation(libs.guava.android)
+
+    testImplementation(libs.junit)
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
