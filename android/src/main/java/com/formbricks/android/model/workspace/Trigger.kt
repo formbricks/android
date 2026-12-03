@@ -4,4 +4,4 @@ import com.google.gson.annotations.SerializedName
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data class Trigger(@SerializedName("actionClass") val actionClass: ActionClassReference?)
+internal data class Trigger(@SerializedName("actionClass") val actionClass: ActionClassReference?)

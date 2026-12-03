@@ -29,7 +29,7 @@ import com.google.gson.JsonObject
  * - **No network.** Every method is a synchronous memory write, so calling it on every screen change
  *   is free. Values ride the existing response payload.
  */
-public object EmbeddedDataManager {
+internal object EmbeddedDataManager {
     private val lock = Any()
     private val data = LinkedHashMap<String, EmbeddedDataValue>()
 

@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-public fun mapToJsonElement(map: Map<String, Any?>): JsonElement = buildJsonObject {
+internal fun mapToJsonElement(map: Map<String, Any?>): JsonElement = buildJsonObject {
     map.forEach { (key, value) ->
         when (value) {
             is String -> put(key, value)
@@ -32,7 +32,7 @@ public fun mapToJsonElement(map: Map<String, Any?>): JsonElement = buildJsonObje
     }
 }
 
-public fun mapToJsonElementItem(value: Any?): JsonElement = when (value) {
+internal fun mapToJsonElementItem(value: Any?): JsonElement = when (value) {
     is String -> JsonPrimitive(value)
 
     is Number -> JsonPrimitive(value)

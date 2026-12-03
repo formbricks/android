@@ -9,7 +9,7 @@ import com.formbricks.android.model.workspace.WorkspaceResponse
 import com.formbricks.android.network.FormbricksApiService
 import com.google.gson.Gson
 
-class MockFormbricksApiService : FormbricksApiService() {
+internal class MockFormbricksApiService : FormbricksApiService() {
     private val gson = Gson()
     private val workspace: WorkspaceResponse
     internal var user: UserResponse

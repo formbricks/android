@@ -18,7 +18,7 @@ public class FormbricksConfig private constructor(
     public val loggingEnabled: Boolean,
     public val fragmentManager: FragmentManager?,
     /** True if this config was built using the deprecated `environmentId` entry point. */
-    public val usedDeprecatedEnvironmentId: Boolean,
+    internal val usedDeprecatedEnvironmentId: Boolean,
     /** How surveys render; null leaves whatever [com.formbricks.android.Formbricks.setAppearance] already set. */
     public val appearance: FormbricksAppearance? = null
 ) {

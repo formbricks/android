@@ -3,7 +3,7 @@ package com.formbricks.android.logger
 import android.util.Log
 import com.formbricks.android.Formbricks
 
-public object Logger {
+internal object Logger {
     public fun d(message: String) {
         if (Formbricks.loggingEnabled) {
             Log.d("FormbricksSDK", message)

@@ -4,7 +4,7 @@ import com.google.gson.annotations.SerializedName
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data class Settings(
+internal data class Settings(
     @SerializedName("id") val id: String?,
     @SerializedName("recontactDays") val recontactDays: Double?,
     @SerializedName("clickOutsideClose") val clickOutsideClose: Boolean?,

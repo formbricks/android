@@ -3,7 +3,7 @@ package com.formbricks.android.model.error
 import androidx.annotation.Keep
 
 @Keep
-public object SDKError {
+internal object SDKError {
     // Errors related to SDK initialization and configuration
     public val sdkIsNotInitialized: RuntimeException =
         RuntimeException("Formbricks SDK is not initialized")

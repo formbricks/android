@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
  *  The SurveyManager is responsible for managing the surveys that are displayed to the user.
  *  Filtering surveys based on the user's segments, responses, and displays.
  */
-public object SurveyManager {
+internal object SurveyManager {
     private const val REFRESH_STATE_ON_ERROR_TIMEOUT_IN_MINUTES = 10
     private const val FORMBRICKS_PREFS = "formbricks_prefs"
     internal const val PREF_FORMBRICKS_WORKSPACE_DATA_HOLDER = "formbricksWorkspaceDataHolder"

@@ -4,7 +4,7 @@ import com.google.gson.annotations.SerializedName
 import kotlinx.serialization.Serializable
 
 @Serializable
-public data class WorkspaceResponseData(
+internal data class WorkspaceResponseData(
     @SerializedName("data") val data: WorkspaceData,
     @SerializedName("expiresAt") val expiresAt: String?
 )

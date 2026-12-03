@@ -15,7 +15,7 @@ import com.formbricks.android.model.javascript.CardRect
  * DOM probe stopped matching: a missing rect was read as "claim nothing", so the survey itself
  * stopped responding.
  */
-public sealed interface SurveyTouchRegion {
+internal sealed interface SurveyTouchRegion {
 
     /** Whether a touch at ([x], [y]) in physical pixels belongs to the survey. */
     public fun accepts(x: Float, y: Float): Boolean

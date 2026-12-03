@@ -18,7 +18,7 @@ class WebAppInterfaceInstrumentedTest {
     private lateinit var callback: FakeCallback
     private lateinit var webAppInterface: WebAppInterface
 
-    class FakeCallback : WebAppInterface.WebAppCallback {
+    internal class FakeCallback : WebAppInterface.WebAppCallback {
         var closed = false
         var displayCreated = false
         var responseCreated = false

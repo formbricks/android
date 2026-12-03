@@ -2,7 +2,7 @@ package com.formbricks.android.model.javascript
 
 import com.google.gson.annotations.SerializedName
 
-public enum class EventType {
+internal enum class EventType {
     @SerializedName("onClose")
     ON_CLOSE,
 

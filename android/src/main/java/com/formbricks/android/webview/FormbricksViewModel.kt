@@ -23,7 +23,7 @@ import com.google.gson.JsonObject
  * A view model for the Formbricks WebView.
  * It generates the HTML string with the necessary data to render the survey.
  */
-public class FormbricksViewModel : ViewModel() {
+internal class FormbricksViewModel : ViewModel() {
     public var html: MutableLiveData<String> = MutableLiveData<String>()
 
     /**
@@ -234,7 +234,7 @@ public class FormbricksViewModel : ViewModel() {
 }
 
 @BindingAdapter("htmlText")
-public fun WebView.setHtmlText(htmlString: String?) {
+internal fun WebView.setHtmlText(htmlString: String?) {
     // loadDataWithBaseURL (null base URL) loads the document verbatim, without the
     // URL-decoding that loadData applies to its data: URL. That keeps the base64-encoded
     // survey payload (which may contain +, / and =) intact. Mirrors iOS's baseURL: nil.
