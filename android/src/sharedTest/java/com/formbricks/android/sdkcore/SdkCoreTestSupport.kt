@@ -18,11 +18,13 @@ internal class InMemorySdkCoreStorage(initial: String? = null) : SdkCoreStorage 
     private val lock = Any()
     private var value: String? = initial
     private val writes = mutableListOf<String>()
+    private var migrated = false
 
     override fun read(): String? = synchronized(lock) { value }
 
     override fun save(value: String) = synchronized(lock) {
         this.value = value
+        migrated = true
         writes.add("save")
         Unit
     }
@@ -33,7 +35,12 @@ internal class InMemorySdkCoreStorage(initial: String? = null) : SdkCoreStorage 
         Unit
     }
 
-    fun clear() = synchronized(lock) { value = null }
+    override val hasMigrationMarker: Boolean get() = synchronized(lock) { migrated }
+
+    fun clear() = synchronized(lock) {
+        value = null
+        migrated = false
+    }
 
     val operations: List<String> get() = synchronized(lock) { writes.toList() }
 }

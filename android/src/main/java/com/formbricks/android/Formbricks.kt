@@ -15,9 +15,11 @@ import com.formbricks.android.model.error.SDKError
 import com.formbricks.android.model.user.AttributeValue
 import com.formbricks.android.sdkcore.BundledSdkCore
 import com.formbricks.android.sdkcore.OkHttpSdkCoreTransport
+import com.formbricks.android.sdkcore.OldSdkMigration
 import com.formbricks.android.sdkcore.SdkCoreCommandResult
 import com.formbricks.android.sdkcore.SdkCoreEngines
 import com.formbricks.android.sdkcore.SdkCoreErrorMapping
+import com.formbricks.android.sdkcore.SdkCoreHttpTransport
 import com.formbricks.android.sdkcore.SdkCoreLogLevel
 import com.formbricks.android.sdkcore.SdkCoreShell
 import com.formbricks.android.sdkcore.SharedPreferencesSdkCoreStorage
@@ -401,17 +403,39 @@ public object Formbricks {
     /** One shell for the app's life. A `var` only so tests can run it on a fake SDK Core. */
     internal var shell: SdkCoreShell = makeLiveShell()
 
-    internal fun makeLiveShell(): SdkCoreShell = SdkCoreShell(
-        SdkCoreShell.Dependencies(
-            loadSource = { BundledSdkCore.load(applicationContext) },
-            makeEngine = { SdkCoreEngines.create(applicationContext) },
-            storage = SharedPreferencesSdkCoreStorage({ applicationContext }) { Logger.e(it) },
-            transport = OkHttpSdkCoreTransport(),
-            // Read when a survey shows, so a FragmentManager handed over since is the one used.
-            presenter = FragmentSurveyPresenter { fragmentManager },
+    /** [transport] is replaceable for tests only. */
+    internal fun makeLiveShell(
+        transport: SdkCoreHttpTransport = OkHttpSdkCoreTransport()
+    ): SdkCoreShell {
+        val storage = SharedPreferencesSdkCoreStorage(
+            context = { applicationContext },
+            logError = { Logger.e(it) }
+        )
+        // The 2.3 SDK saved its keys in the same file.
+        val migration = OldSdkMigration(
+            storage = storage,
+            oldPreferences = {
+                applicationContext.getSharedPreferences(
+                    SharedPreferencesSdkCoreStorage.FILE_NAME,
+                    Context.MODE_PRIVATE
+                )
+            },
             log = ::log
         )
-    )
+        return SdkCoreShell(
+            SdkCoreShell.Dependencies(
+                loadSource = { BundledSdkCore.load(applicationContext) },
+                makeEngine = { SdkCoreEngines.create(applicationContext) },
+                storage = storage,
+                transport = transport,
+                // Read when a survey shows, so a FragmentManager handed over since is the one used.
+                presenter = FragmentSurveyPresenter { fragmentManager },
+                log = ::log,
+                oldSdkData = migration::handOver,
+                clearOldSdkUser = migration::clearOldUserKeys
+            )
+        )
+    }
 
     /** SDK Core's log lines and the shell's own, all gated by `loggingEnabled` in [Logger]. */
     internal fun log(level: SdkCoreLogLevel, message: String) {

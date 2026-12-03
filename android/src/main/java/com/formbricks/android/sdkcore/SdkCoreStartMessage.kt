@@ -19,7 +19,7 @@ internal object SdkCoreStartMessage {
     /** The shell release this code ships in; SDK Core sees it as `start.sdkVersion`. */
     const val SDK_VERSION: String = "2.5.0"
 
-    /** [oldSdkData] is what the released 2.3 SDK saved, handed over once (ENG-7743). */
+    /** [oldSdkData] is what the released 2.3 SDK saved, handed over once ([OldSdkMigration]). */
     fun make(saved: String?, oldSdkData: JsonObject?, loggingEnabled: Boolean): JsonObject =
         buildJsonObject {
             put("type", "start")
