@@ -15,6 +15,7 @@ import com.formbricks.android.model.error.SDKError
 import com.formbricks.android.model.user.AttributeValue
 import com.formbricks.android.sdkcore.BundledSdkCore
 import com.formbricks.android.sdkcore.OkHttpSdkCoreTransport
+import com.formbricks.android.sdkcore.OldSdkMigration
 import com.formbricks.android.sdkcore.SdkCoreCommandResult
 import com.formbricks.android.sdkcore.SdkCoreCopyStore
 import com.formbricks.android.sdkcore.SdkCoreEngines
@@ -403,8 +404,25 @@ public object Formbricks {
     /** One shell for the app's life. A `var` only so tests can run it on a fake SDK Core. */
     internal var shell: SdkCoreShell = makeLiveShell()
 
-    internal fun makeLiveShell(): SdkCoreShell {
-        val transport = OkHttpSdkCoreTransport()
+    /** [transport] is replaceable for tests only. It also fetches the Loader's files. */
+    internal fun makeLiveShell(
+        transport: OkHttpSdkCoreTransport = OkHttpSdkCoreTransport()
+    ): SdkCoreShell {
+        val storage = SharedPreferencesSdkCoreStorage(
+            context = { applicationContext },
+            logError = { Logger.e(it) }
+        )
+        // The 2.3 SDK saved its keys in the same file.
+        val migration = OldSdkMigration(
+            storage = storage,
+            oldPreferences = {
+                applicationContext.getSharedPreferences(
+                    SharedPreferencesSdkCoreStorage.FILE_NAME,
+                    Context.MODE_PRIVATE
+                )
+            },
+            log = ::log
+        )
         return SdkCoreShell(
             SdkCoreShell.Dependencies(
                 loader = SdkCoreLoader(
@@ -414,11 +432,13 @@ public object Formbricks {
                     log = ::log
                 ),
                 makeEngine = { SdkCoreEngines.create(applicationContext) },
-                storage = SharedPreferencesSdkCoreStorage({ applicationContext }) { Logger.e(it) },
+                storage = storage,
                 transport = transport,
                 // Read when a survey shows, so a FragmentManager handed over since is the one used.
                 presenter = FragmentSurveyPresenter { fragmentManager },
-                log = ::log
+                log = ::log,
+                oldSdkData = migration::handOver,
+                clearOldSdkUser = migration::clearOldUserKeys
             )
         )
     }

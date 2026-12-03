@@ -48,11 +48,10 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         val transport: SdkCoreHttpTransport,
         val presenter: SdkCoreSurveyPresenter,
         val log: (SdkCoreLogLevel, String) -> Unit,
-        /**
-         * What the released 2.3 SDK saved, for `start.oldSdkData`. Always null until the storage
-         * migration (ENG-7743) reads the old keys here.
-         */
+        /** What the released 2.3 SDK saved, for `start.oldSdkData`: [OldSdkMigration.handOver]. */
         val oldSdkData: () -> JsonObject? = { null },
+        /** Runs when a `logout` passes through: [OldSdkMigration.clearOldUserKeys]. */
+        val clearOldSdkUser: () -> Unit = {},
         val readyTimeoutMs: Long = READY_TIMEOUT_MS,
         /**
          * Sees every message sent to SDK Core, for tests. Messages can carry user ids and
@@ -134,6 +133,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         completion: ((SdkCoreCommandResult) -> Unit)? = null
     ) {
         enqueue {
+            if (name == "logout") dependencies.clearOldSdkUser()
             nextCallId += 1
             val call = SdkCoreCall("call-$nextCallId", name, args, completion)
             when (state) {
