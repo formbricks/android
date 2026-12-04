@@ -87,6 +87,16 @@ Formbricks.setAppearance(FormbricksAppearance.DARK) // LIGHT, DARK or SYSTEM
 
 Custom CSS configured in Formbricks needs no SDK call; it arrives with the workspace state.
 
+### How the SDK updates its targeting code
+
+The rules that decide which survey shows run as JavaScript (SDK Core) in a JavaScriptSandbox, or in a
+hidden WebView where the sandbox is not available. On start the SDK reads `<appUrl>/js/sdk/mobile.json`
+from your Formbricks server, downloads the copy it names, checks its SHA-256 and keeps it in the SDK's
+own folder in your app's no-backup files. A targeting fix on the server reaches your app without an app
+release. If the download fails, fails its check, or the copy doesn't start, the copy bundled inside the
+SDK runs instead, so an offline first start or an older server still works. Nothing is downloaded from
+anywhere but your `appUrl`.
+
 ## Contributing
 
 We welcome issues and pull requests on our GitHub repository.

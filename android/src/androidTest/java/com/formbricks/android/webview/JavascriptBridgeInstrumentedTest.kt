@@ -31,12 +31,12 @@ class JavascriptBridgeInstrumentedTest {
             events.add("display")
         }
 
-        override fun onResponseCreated() {
-            events.add("response")
+        override fun onResponseCreated(responseId: String?) {
+            events.add("response $responseId")
         }
 
-        override fun onFinished() {
-            events.add("finished")
+        override fun onFinished(responseId: String?) {
+            events.add("finished $responseId")
         }
 
         override fun onClose() {
@@ -57,14 +57,18 @@ class JavascriptBridgeInstrumentedTest {
         val html = """
             <script>
               ["onDisplayCreated", "onResponseCreated", "onFinished", "onClose"].forEach(function (event) {
-                ${WebAppInterface.INTERFACE_NAME}.message(JSON.stringify({ event: event }));
+                var withId = event === "onResponseCreated" || event === "onFinished";
+                ${WebAppInterface.INTERFACE_NAME}.message(
+                  JSON.stringify({ event: event, responseId: withId ? "resp-1" : undefined })
+                );
               });
             </script>
         """.trimIndent()
 
+        lateinit var webView: WebView
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val webView = WebView(activity)
+                webView = WebView(activity)
                 activity.setContentView(webView)
                 webView.settings.javaScriptEnabled = true
                 webView.addJavascriptInterface(
@@ -80,13 +84,22 @@ class JavascriptBridgeInstrumentedTest {
                 )
             }
 
-            assertTrue(
-                "the survey's close never reached the SDK",
-                callback.closed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            )
+            try {
+                assertTrue(
+                    "the survey's close never reached the SDK",
+                    callback.closed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                )
+            } finally {
+                // A WebView left alive without a renderer-crash handler would take the test
+                // process down when a later test kills the shared renderer.
+                scenario.onActivity { webView.destroy() }
+            }
         }
 
-        assertEquals(listOf("display", "response", "finished", "close"), callback.events.toList())
+        assertEquals(
+            listOf("display", "response resp-1", "finished resp-1", "close"),
+            callback.events.toList()
+        )
     }
 
     private companion object {

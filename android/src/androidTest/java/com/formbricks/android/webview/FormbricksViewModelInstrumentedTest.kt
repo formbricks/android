@@ -1,462 +1,92 @@
 package com.formbricks.android.webview
 
+import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.formbricks.android.Formbricks
-import com.formbricks.android.manager.UserManager
-import com.formbricks.android.model.workspace.CustomCss
-import com.formbricks.android.model.workspace.Settings
-import com.formbricks.android.model.workspace.Survey
-import com.formbricks.android.model.workspace.SurveyOverlay
-import com.formbricks.android.model.workspace.SurveyProjectOverwrites
-import com.formbricks.android.model.workspace.WorkspaceData
-import com.formbricks.android.model.workspace.WorkspaceDataHolder
-import com.formbricks.android.model.workspace.WorkspaceResponseData
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/**
+ * The survey page renders SDK Core's `survey.show` props: unchanged, apart from the fields a shell
+ * may add. Which survey, its overlay, placement and styling are SDK Core's decisions now, so they
+ * are not tested here.
+ */
 @RunWith(AndroidJUnit4::class)
 class FormbricksViewModelInstrumentedTest {
-    @Before
-    fun setup() {
-        // Set up static singletons with minimal values
-        Formbricks.appUrl = "https://test.formbricks.com"
-        Formbricks.workspaceId = "ws123"
-        Formbricks.language = "en"
-        // Use reflection to set private contactId
-        val contactIdField = UserManager::class.java.getDeclaredField("backingContactId")
-        contactIdField.isAccessible = true
-        contactIdField.set(UserManager, "contact123")
+    private val props = buildJsonObject {
+        put(
+            "survey",
+            buildJsonObject {
+                put("id", "s1")
+                put("name", "quote \" and </script>")
+            }
+        )
+        put("appUrl", "https://app.formbricks.test")
+        put("workspaceId", "ws123")
+        put("contactId", "contact123")
+        put("overlay", "dark")
+        put("clickOutside", true)
+        put("appearance", "system")
+        put("hiddenFieldsRecord", buildJsonObject { put("plan", "pro") })
     }
 
     @Test
-    fun testGetJson_minimalWorkspace() {
-        // Minimal survey and workspace
-        val surveyId = "survey1"
-        val survey = Survey(
-            id = surveyId,
-            triggers = null,
-            recontactDays = null,
-            displayLimit = null,
-            delay = null,
-            displayPercentage = null,
-            displayOption = null,
-            segment = null,
-            styling = null,
-            languages = null
-        )
-        val settings = Settings(
-            id = "proj1",
-            recontactDays = null,
-            clickOutsideClose = null,
-            overlay = null,
-            placement = null,
-            inAppSurveyBranding = null,
-            styling = null
-        )
-        val wsData = WorkspaceData(
-            surveys = listOf(survey),
-            actionClasses = null,
-            settings = settings
-        )
-        val wsResponseData = WorkspaceResponseData(
-            data = wsData,
-            expiresAt = null
-        )
-        val wsHolder = WorkspaceDataHolder(
-            data = wsResponseData,
-            originalResponseMap = mapOf()
-        )
-        val viewModel = FormbricksViewModel()
-        val json = viewModel.javaClass.getDeclaredMethod(
-            "getJson",
-            WorkspaceDataHolder::class.java,
-            String::class.java
-        )
-            .apply { isAccessible = true }
-            .invoke(viewModel, wsHolder, surveyId) as String
-        // Check that the output JSON string contains expected keys/values
-        assertTrue(json.contains("\"survey\""))
-        assertTrue(json.contains("\"isBrandingEnabled\":true"))
-        assertTrue(json.contains("https://test.formbricks.com"))
-        assertTrue(json.contains("\"workspaceId\":\"ws123\""))
-        // environmentId alias is still present for back-compat
-        assertTrue(json.contains("\"environmentId\":\"ws123\""))
-        assertTrue(json.contains("contact123"))
-        assertTrue(json.contains("\"languageCode\":\"default\""))
-        // defaults: clickOutside=false, overlay="none" when both settings and survey are null
-        assertTrue(json.contains("\"clickOutside\":false"))
-        assertTrue(json.contains("\"overlay\":\"none\""))
-    }
+    fun sdkCoresPropsReachTheRendererUnchangedPlusTheShellsFields() {
+        val rendered = FormbricksViewModel.rendererProps(props, appearance = "dark")
 
-    // region clickOutside tests
-
-    @Test
-    fun testGetJson_clickOutside_projectTrue_noOverwrites_returnsTrue() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = true,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"clickOutside\":true"))
-    }
-
-    @Test
-    fun testGetJson_clickOutside_projectFalse_noOverwrites_returnsFalse() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = false,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"clickOutside\":false"))
-    }
-
-    @Test
-    fun testGetJson_clickOutside_projectNull_noOverwrites_returnsFalse() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = null,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"clickOutside\":false"))
-    }
-
-    @Test
-    fun testGetJson_clickOutside_surveyOverwriteTrue_overridesProjectFalse() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = false,
-            surveyOverwrites = SurveyProjectOverwrites(clickOutsideClose = true)
-        )
-        assertTrue(json.contains("\"clickOutside\":true"))
-    }
-
-    @Test
-    fun testGetJson_clickOutside_surveyOverwriteFalse_overridesProjectTrue() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = true,
-            surveyOverwrites = SurveyProjectOverwrites(clickOutsideClose = false)
-        )
-        assertTrue(json.contains("\"clickOutside\":false"))
-    }
-
-    @Test
-    fun testGetJson_clickOutside_surveyOverwriteNull_fallsBackToProject() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = true,
-            surveyOverwrites = SurveyProjectOverwrites(clickOutsideClose = null)
-        )
-        assertTrue(json.contains("\"clickOutside\":true"))
-    }
-
-    // endregion
-
-    // region overlay tests
-
-    @Test
-    fun testGetJson_overlay_projectDark_noOverwrites_returnsDark() {
-        val json = invokeGetJson(
-            projectOverlay = SurveyOverlay.DARK,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"overlay\":\"dark\""))
-    }
-
-    @Test
-    fun testGetJson_overlay_projectLight_noOverwrites_returnsLight() {
-        val json = invokeGetJson(
-            projectOverlay = SurveyOverlay.LIGHT,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"overlay\":\"light\""))
-    }
-
-    @Test
-    fun testGetJson_overlay_projectNone_noOverwrites_returnsNone() {
-        val json = invokeGetJson(
-            projectOverlay = SurveyOverlay.NONE,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"overlay\":\"none\""))
-    }
-
-    @Test
-    fun testGetJson_overlay_projectNull_noOverwrites_returnsNone() {
-        val json = invokeGetJson(
-            projectOverlay = null,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"overlay\":\"none\""))
-    }
-
-    @Test
-    fun testGetJson_overlay_surveyOverwriteDark_overridesProjectNone() {
-        val json = invokeGetJson(
-            projectOverlay = SurveyOverlay.NONE,
-            surveyOverwrites = SurveyProjectOverwrites(overlay = SurveyOverlay.DARK)
-        )
-        assertTrue(json.contains("\"overlay\":\"dark\""))
-    }
-
-    @Test
-    fun testGetJson_overlay_surveyOverwriteLight_overridesProjectDark() {
-        val json = invokeGetJson(
-            projectOverlay = SurveyOverlay.DARK,
-            surveyOverwrites = SurveyProjectOverwrites(overlay = SurveyOverlay.LIGHT)
-        )
-        assertTrue(json.contains("\"overlay\":\"light\""))
-    }
-
-    @Test
-    fun testGetJson_overlay_surveyOverwriteNone_overridesProjectDark() {
-        val json = invokeGetJson(
-            projectOverlay = SurveyOverlay.DARK,
-            surveyOverwrites = SurveyProjectOverwrites(overlay = SurveyOverlay.NONE)
-        )
-        assertTrue(json.contains("\"overlay\":\"none\""))
-    }
-
-    @Test
-    fun testGetJson_overlay_surveyOverwriteNull_fallsBackToProject() {
-        val json = invokeGetJson(
-            projectOverlay = SurveyOverlay.DARK,
-            surveyOverwrites = SurveyProjectOverwrites(overlay = null)
-        )
-        assertTrue(json.contains("\"overlay\":\"dark\""))
-    }
-
-    // endregion
-
-    // region combined clickOutside + overlay tests
-
-    @Test
-    fun testGetJson_clickOutsideAndOverlay_bothFromSurveyOverwrites() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = true,
-            projectOverlay = SurveyOverlay.NONE,
-            surveyOverwrites = SurveyProjectOverwrites(
-                clickOutsideClose = false,
-                overlay = SurveyOverlay.DARK
-            )
-        )
-        assertTrue(json.contains("\"clickOutside\":false"))
-        assertTrue(json.contains("\"overlay\":\"dark\""))
-    }
-
-    @Test
-    fun testGetJson_clickOutsideAndOverlay_bothFromProject() {
-        val json = invokeGetJson(
-            projectClickOutsideClose = true,
-            projectOverlay = SurveyOverlay.LIGHT,
-            surveyOverwrites = null
-        )
-        assertTrue(json.contains("\"clickOutside\":true"))
-        assertTrue(json.contains("\"overlay\":\"light\""))
-    }
-
-    // endregion
-
-    // region matchedSurvey null tests (surveys=null forces matchedSurvey to null)
-
-    @Test
-    fun testGetJson_noMatchedSurvey_clickOutsideFallsBackToProject() {
-        val json = invokeGetJsonWithNoSurveys(
-            projectClickOutsideClose = true,
-            projectOverlay = SurveyOverlay.NONE
-        )
-        assertTrue(json.contains("\"clickOutside\":true"))
-    }
-
-    @Test
-    fun testGetJson_noMatchedSurvey_clickOutsideProjectNull_returnsFalse() {
-        val json = invokeGetJsonWithNoSurveys(
-            projectClickOutsideClose = null,
-            projectOverlay = SurveyOverlay.NONE
-        )
-        assertTrue(json.contains("\"clickOutside\":false"))
-    }
-
-    @Test
-    fun testGetJson_noMatchedSurvey_overlayFallsBackToProject() {
-        val json = invokeGetJsonWithNoSurveys(
-            projectClickOutsideClose = null,
-            projectOverlay = SurveyOverlay.DARK
-        )
-        assertTrue(json.contains("\"overlay\":\"dark\""))
-    }
-
-    @Test
-    fun testGetJson_noMatchedSurvey_overlayProjectNull_returnsNone() {
-        val json = invokeGetJsonWithNoSurveys(
-            projectClickOutsideClose = null,
-            projectOverlay = null
-        )
-        assertTrue(json.contains("\"overlay\":\"none\""))
-    }
-
-    @Test
-    fun testGetJson_noMatchedSurvey_bothFallBackToProject() {
-        val json = invokeGetJsonWithNoSurveys(
-            projectClickOutsideClose = true,
-            projectOverlay = SurveyOverlay.LIGHT
-        )
-        assertTrue(json.contains("\"clickOutside\":true"))
-        assertTrue(json.contains("\"overlay\":\"light\""))
-    }
-
-    // endregion
-
-    // region helpers
-
-    private fun invokeGetJson(
-        projectClickOutsideClose: Boolean? = null,
-        projectOverlay: SurveyOverlay? = null,
-        surveyOverwrites: SurveyProjectOverwrites? = null
-    ): String {
-        val surveyId = "survey1"
-        val survey = Survey(
-            id = surveyId,
-            triggers = null,
-            recontactDays = null,
-            displayLimit = null,
-            delay = null,
-            displayPercentage = null,
-            displayOption = null,
-            segment = null,
-            styling = null,
-            languages = null,
-            projectOverwrites = surveyOverwrites
-        )
-        val settings = Settings(
-            id = "proj1",
-            recontactDays = null,
-            clickOutsideClose = projectClickOutsideClose,
-            overlay = projectOverlay,
-            placement = null,
-            inAppSurveyBranding = null,
-            styling = null
-        )
-        val wsData = WorkspaceData(
-            surveys = listOf(survey),
-            actionClasses = null,
-            settings = settings
-        )
-        val wsResponseData = WorkspaceResponseData(
-            data = wsData,
-            expiresAt = null
-        )
-        val wsHolder = WorkspaceDataHolder(
-            data = wsResponseData,
-            originalResponseMap = mapOf()
-        )
-        return callGetJson(wsHolder, surveyId)
-    }
-
-    /**
-     * Creates a workspace with surveys=null so that matchedSurvey resolves to null.
-     * This forces clickOutside and overlay to fall through entirely to settings-level values,
-     * covering the bytecode branches where matchedSurvey is null.
-     */
-    private fun invokeGetJsonWithNoSurveys(
-        projectClickOutsideClose: Boolean? = null,
-        projectOverlay: SurveyOverlay? = null
-    ): String {
-        val settings = Settings(
-            id = "proj1",
-            recontactDays = null,
-            clickOutsideClose = projectClickOutsideClose,
-            overlay = projectOverlay,
-            placement = null,
-            inAppSurveyBranding = null,
-            styling = null
-        )
-        val wsData = WorkspaceData(
-            surveys = null,
-            actionClasses = null,
-            settings = settings
-        )
-        val wsResponseData = WorkspaceResponseData(
-            data = wsData,
-            expiresAt = null
-        )
-        val wsHolder = WorkspaceDataHolder(
-            data = wsResponseData,
-            originalResponseMap = mapOf()
-        )
-        return callGetJson(wsHolder, "any-survey-id")
-    }
-
-    private fun callGetJson(wsHolder: WorkspaceDataHolder, surveyId: String): String {
-        val viewModel = FormbricksViewModel()
-        return viewModel.javaClass.getDeclaredMethod(
-            "getJson",
-            WorkspaceDataHolder::class.java,
-            String::class.java
-        )
-            .apply { isAccessible = true }
-            .invoke(viewModel, wsHolder, surveyId) as String
-    }
-
-    @Test
-    fun testGetJson_appearanceAndCustomCss() {
-        val survey = Survey(
-            id = "s1", triggers = null, recontactDays = null, displayLimit = null, delay = null,
-            displayPercentage = null, displayOption = null, segment = null, styling = null,
-            languages = null, customCss = CustomCss(dark = ".s{margin:0}")
-        )
-        val settings = Settings(
-            id = "proj1",
-            recontactDays = null,
-            clickOutsideClose = null,
-            overlay = null,
-            placement = null,
-            inAppSurveyBranding = null,
-            styling = null,
-            customCss = CustomCss(light = ".w{color:red}")
-        )
-        val holder = WorkspaceDataHolder(
-            data = WorkspaceResponseData(
-                data = WorkspaceData(
-                    surveys = listOf(survey),
-                    actionClasses = null,
-                    settings = settings
-                ),
-                expiresAt = null
-            ),
-            originalResponseMap = mapOf()
-        )
-        val viewModel = FormbricksViewModel()
-        val method = viewModel.javaClass.getDeclaredMethod(
-            "getJson",
-            WorkspaceDataHolder::class.java,
-            String::class.java,
-            String::class.java
-        ).apply { isAccessible = true }
-
-        val json = com.google.gson.JsonParser.parseString(
-            method.invoke(viewModel, holder, "s1", "dark") as String
-        ).asJsonObject
-
-        assertEquals("dark", json["appearance"].asString)
+        for ((key, value) in props) {
+            if (key != "appearance") assertEquals(key, value, rendered[key])
+        }
         assertEquals(
-            ".w{color:red}",
-            json["customCss"].asJsonObject["workspace"].asJsonObject["light"].asString
+            "system resolves to what the app shows",
+            JsonPrimitive("dark"),
+            rendered["appearance"]
         )
+        assertEquals(JsonPrimitive(false), rendered["isWebEnvironment"])
         assertEquals(
-            ".s{margin:0}",
-            json["customCss"].asJsonObject["survey"].asJsonObject["dark"].asString
+            "older renderers read environmentId",
+            JsonPrimitive("ws123"),
+            rendered["environmentId"]
         )
     }
 
     @Test
-    fun testGetJson_defaultsToLightAndSendsNoCustomCss() {
-        val json = com.google.gson.JsonParser.parseString(invokeGetJsonWithNoSurveys()).asJsonObject
-        assertEquals("light", json["appearance"].asString)
-        assertFalse(json.has("customCss"))
+    fun anEnvironmentIdSdkCoreSentIsKept() {
+        val withEnvironment = JsonObject(props + ("environmentId" to JsonPrimitive("env-1")))
+        assertEquals(
+            JsonPrimitive("env-1"),
+            FormbricksViewModel.rendererProps(withEnvironment, "light")["environmentId"]
+        )
     }
 
-    // endregion
     @Test
-    fun testHtml_postsOnSurveyRenderedOnlyAfterRenderSurvey() {
+    fun thePageCarriesThePropsAsBase64AndLoadsTheRendererFromTheAppUrl() {
+        val viewModel = FormbricksViewModel()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            viewModel.loadHtml(props, appearance = "light")
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val html = viewModel.html.value.orEmpty()
+
+        val encoded = Regex("atob\\(\"([A-Za-z0-9+/=]+)\"\\)").find(html)?.groupValues?.get(1)
+        val decoded = Json.parseToJsonElement(
+            String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
+        )
+        assertEquals(FormbricksViewModel.rendererProps(props, "light"), decoded)
+        assertTrue(
+            html.contains("script.src = \"https://app.formbricks.test/js/surveys.umd.cjs\";")
+        )
+    }
+
+    @Test
+    fun thePagePassesTheResponseIdOnAndSaysRenderedOnlyAfterRenderSurvey() {
         // The fragment holds appearance changes until this message, so it must follow renderSurvey.
         val html = FormbricksViewModel::class.java.getDeclaredField("htmlTemplate")
             .apply { isAccessible = true }
@@ -467,5 +97,7 @@ class FormbricksViewModelInstrumentedTest {
         )
         assertTrue("renderSurvey call missing", render >= 0)
         assertTrue("onSurveyRendered must be posted after renderSurvey", rendered > render)
+        assertTrue(html.contains("function onResponseCreated(responseId)"))
+        assertTrue(html.contains("function onFinished(responseId)"))
     }
 }

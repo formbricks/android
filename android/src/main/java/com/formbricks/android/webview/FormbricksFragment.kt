@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -28,6 +29,7 @@ import android.widget.FrameLayout
 import androidx.activity.addCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.viewModels
@@ -35,20 +37,20 @@ import com.formbricks.android.R
 import com.formbricks.android.databinding.FragmentFormbricksBinding
 import com.formbricks.android.helper.Appearance
 import com.formbricks.android.logger.Logger
-import com.formbricks.android.manager.SurveyManager
 import com.formbricks.android.model.error.SDKError
 import com.formbricks.android.model.javascript.CardRect
 import com.formbricks.android.model.javascript.FileUploadData
-import com.formbricks.android.model.workspace.InteractionSource
-import com.formbricks.android.model.workspace.SurveyOverlay
+import com.formbricks.android.sdkcore.SurveyShowEvent
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.gson.JsonObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import kotlinx.serialization.json.JsonObject as BridgeJsonObject
 
 /**
- * Shows one survey.
+ * Shows one survey: the one SDK Core asked for, with its props from [ActiveSurvey]. What the page
+ * does goes back to the shell through [ActiveSurvey.report].
  *
  * A `light` or `dark` overlay is a bottom-sheet dialog: its backdrop is meant to block the host
  * app, and a dialog window blocks everything. `overlay: none` cannot work that way — a dialog is a
@@ -58,7 +60,10 @@ import java.io.InputStream
  */
 internal class FormbricksFragment : BottomSheetDialogFragment() {
     private lateinit var binding: FragmentFormbricksBinding
-    private lateinit var surveyId: String
+    private lateinit var showId: String
+
+    /** Null when this show is no longer on screen, such as a fragment restored after process death. */
+    private var props: BridgeJsonObject? = null
     private val viewModel: FormbricksViewModel by viewModels()
     private var isDismissing = false
 
@@ -77,47 +82,43 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
         Handler(Looper.getMainLooper()).post { syncAppearance() }
     }
 
-    /** Scoped to this showing, so each interaction refreshes segments at most once. */
-    private val interactionForwarder = SurveyInteractionForwarder()
+    /** Set once this show has reported its end, so it ends exactly once. */
+    private var endReported = false
 
-    private fun refreshSegmentsOnce(source: InteractionSource) {
-        interactionForwarder.refreshOnce(surveyId, source)
+    private fun report(event: SurveyShowEvent) {
+        if (event is SurveyShowEvent.Closed || event is SurveyShowEvent.Failed) {
+            if (endReported) return
+            endReported = true
+        }
+        ActiveSurvey.report(showId, event)
     }
 
     private var webAppInterface = WebAppInterface(object : WebAppInterface.WebAppCallback {
+        // JavaScript interface calls arrive on a WebView background thread; [report] and the
+        // fragment's own state are touched on the main thread only.
         override fun onClose() {
             Handler(Looper.getMainLooper()).post {
+                report(SurveyShowEvent.Closed)
                 safeDismiss()
             }
         }
 
         override fun onDisplayCreated() {
-            try {
-                SurveyManager.onNewDisplay(surveyId)
-            } catch (e: Exception) {
-                val error = SDKError.couldNotCreateDisplayError
-                Logger.e(error)
-            }
-            refreshSegmentsOnce(InteractionSource.ON_DISPLAY)
+            Handler(Looper.getMainLooper()).post { report(SurveyShowEvent.DisplayCreated) }
         }
 
-        override fun onResponseCreated() {
-            try {
-                SurveyManager.postResponse(surveyId)
-            } catch (e: Exception) {
-                val error = SDKError.couldNotCreateResponseError
-                Logger.e(error)
+        override fun onResponseCreated(responseId: String?) {
+            Handler(Looper.getMainLooper()).post {
+                report(SurveyShowEvent.ResponseCreated(responseId))
             }
-            refreshSegmentsOnce(InteractionSource.ON_RESPONSE)
         }
 
         /**
          * Fires when the survey is completed and the finished response has been accepted by
-         * the backend. Only used to refresh interaction-based segments — the sheet is still
-         * dismissed by [onClose].
+         * the backend. The sheet is still dismissed by [onClose].
          */
-        override fun onFinished() {
-            refreshSegmentsOnce(InteractionSource.ON_FINISHED)
+        override fun onFinished(responseId: String?) {
+            Handler(Looper.getMainLooper()).post { report(SurveyShowEvent.Finished(responseId)) }
         }
 
         override fun onFilePick(data: FileUploadData) {
@@ -132,7 +133,10 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
         override fun onSurveyLibraryLoadError() {
             val error = SDKError.unableToLoadFormbicksJs
             Logger.e(error)
-            safeDismiss()
+            Handler(Looper.getMainLooper()).post {
+                report(SurveyShowEvent.Failed("the survey renderer could not load"))
+                safeDismiss()
+            }
         }
 
         override fun onSurveyRendered() {
@@ -194,11 +198,8 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        arguments?.let {
-            surveyId =
-                it.getString(ARG_SURVEY_ID)
-                    ?: throw IllegalArgumentException("Survey ID is required")
-        }
+        showId = arguments?.getString(ARG_SHOW_ID).orEmpty()
+        props = ActiveSurvey.attach(showId, this)
         // Has to happen here: DialogFragment decides whether to build a dialog right after
         // onCreate, and a fragment added without a container would otherwise get one.
         if (isPassthrough) showsDialog = false
@@ -254,6 +255,12 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val surveyProps = props
+        if (surveyProps == null) {
+            // Restored after the process died: the show it belonged to is gone.
+            safeDismiss()
+            return
+        }
         if (isPassthrough) attachToHostContent(view)
         dialog?.window?.setDimAmount(0.0f)
         binding.formbricksWebview.setBackgroundColor(Color.TRANSPARENT)
@@ -286,6 +293,25 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
                     super.onReceivedError(view, request, error)
                     Logger.d("WebView Error: ${error?.description}")
                 }
+
+                /**
+                 * The app's WebViews share one renderer, and returning false here lets Android
+                 * kill the app with it. The survey can't go on without its page: drop the dead
+                 * WebView and end the show as failed. (Android only calls this from API 26.)
+                 */
+                @RequiresApi(Build.VERSION_CODES.O)
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: RenderProcessGoneDetail
+                ): Boolean {
+                    val reason = if (detail.didCrash()) "crashed" else "was killed to free memory"
+                    surveyRendered = false
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                    report(SurveyShowEvent.Failed("the survey's WebView renderer $reason"))
+                    safeDismiss()
+                    return true
+                }
             }
 
             it.setOnFocusChangeListener { _, hasFocus ->
@@ -311,7 +337,7 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
             // Before resolving, so no change slips between.
             Appearance.addListener(appearanceListener)
             appliedAppearance = Appearance.resolve(requireActivity())
-            viewModel.loadHtml(surveyId, appliedAppearance)
+            viewModel.loadHtml(surveyProps, appliedAppearance)
         }
     }
 
@@ -411,38 +437,35 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
     }
 
     override fun onDestroy() {
+        // Gone for good (closed, or its Activity finished), not just recreated: the show is over.
+        // A close the page already reported makes this a no-op.
+        if (activity?.isChangingConfigurations != true) {
+            report(SurveyShowEvent.Closed)
+            ActiveSurvey.detach(this)
+        }
         super.onDestroy()
         isDismissing = false
     }
 
     public companion object {
         private val TAG: String by lazy { FormbricksFragment::class.java.simpleName }
-        private const val ARG_SURVEY_ID = "survey_id"
+        private const val ARG_SHOW_ID = "show_id"
         private const val ARG_PASSTHROUGH = "passthrough"
 
-        public fun show(childFragmentManager: FragmentManager, surveyId: String) {
-            // The host app stays usable while a no-overlay survey is open, so it can track again
-            // mid-survey. Without this a second survey would stack on top of the first.
-            //
-            // Both paths below commit synchronously, which is what lets this guard see a survey shown
-            // earlier in the same main-thread turn: `findFragmentByTag` does not search pending
-            // transactions, and two zero-delay surveys can post their `show` back to back.
-            val showing = childFragmentManager.findFragmentByTag(TAG)
-            if (showing != null && !showing.isRemoving) {
-                Logger.d("Skipping survey $surveyId: a survey is already showing.")
-                return
-            }
-
-            val workspace = SurveyManager.workspaceDataHolder?.data?.data
-            val overlay = SurveyOverlay.resolve(
-                workspace?.surveys?.firstOrNull { it.id == surveyId }?.projectOverwrites?.overlay,
-                workspace?.settings?.overlay
-            )
+        /**
+         * Shows the survey of [showId], whose props are in [ActiveSurvey]. SDK Core alone decides
+         * that one survey shows at a time, so nothing here checks for another.
+         */
+        public fun show(
+            childFragmentManager: FragmentManager,
+            showId: String,
+            overlay: SurveyOverlay
+        ) {
             val passthrough = overlay == SurveyOverlay.NONE
 
             val fragment = FormbricksFragment().apply {
                 arguments = Bundle().apply {
-                    putString(ARG_SURVEY_ID, surveyId)
+                    putString(ARG_SHOW_ID, showId)
                     putBoolean(ARG_PASSTHROUGH, passthrough)
                 }
             }

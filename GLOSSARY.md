@@ -11,6 +11,20 @@ programming concepts, and no implementation details.
 
 **Appearance** — Whether surveys render light, dark, or follow the host app's night mode (`FormbricksAppearance`). Never sent to the server.
 
+## SDK Core
+
+**SDK Core** — The shared JavaScript that decides which survey shows, built in the Formbricks monorepo. The SDK is a shell that runs it and does what it asks.
+
+**Protocol** — The version of the contract between the shell and SDK Core, separate from SDK Core's release version. The shell runs only copies of its own protocol.
+
+**Manifest** — The server's list of SDK Core copies, with version and SHA-256, at `<appUrl>/js/sdk/mobile.json`.
+
+**Bundled copy** — The SDK Core file shipped inside an SDK release. It runs whenever no downloaded copy can.
+
+**Stored copy** — The last downloaded SDK Core file that passed the hash check, kept on the device, one per app URL.
+
+**Loader** — The part of the shell that picks, downloads and checks SDK Core copies. It is never part of SDK Core.
+
 ## Users
 
 **User state** — What the server knows about the identified user: `userId`, `contactId`, segments, displays, responses, the last display time and the language. Cached on the device until it expires; cleared by `logout()`.

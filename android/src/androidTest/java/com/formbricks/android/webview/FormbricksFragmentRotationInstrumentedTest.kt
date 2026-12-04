@@ -3,14 +3,10 @@ package com.formbricks.android.webview
 import androidx.fragment.app.FragmentActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import com.formbricks.android.Formbricks
-import com.formbricks.android.manager.SurveyManager
-import com.formbricks.android.model.workspace.WorkspaceDataHolder
+import com.formbricks.android.sdkcore.SurveyShowEvent
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -19,27 +15,15 @@ import org.junit.runner.RunWith
  * reflection from the class name. The class is internal, so this checks it can still be built
  * that way.
  *
- * No workspace is stored, so the WebView never loads the survey library and nothing closes the
- * survey while the host is recreated.
+ * The props stay in [ActiveSurvey], not in the arguments, and a recreation is not the end of the
+ * show: only a fragment that goes for good reports it closed.
  */
 @RunWith(AndroidJUnit4::class)
 class FormbricksFragmentRotationInstrumentedTest {
 
-    private var workspaceBefore: WorkspaceDataHolder? = null
-
-    @Before
-    fun setUp() {
-        Formbricks.applicationContext =
-            InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
-        Formbricks.appUrl = "https://test.formbricks.com"
-        Formbricks.workspaceId = "test-workspace"
-        workspaceBefore = SurveyManager.workspaceDataHolder
-        SurveyManager.workspaceDataHolder = null
-    }
-
     @After
     fun tearDown() {
-        SurveyManager.workspaceDataHolder = workspaceBefore
+        ActiveSurvey.end()
     }
 
     private fun surveysIn(activity: FragmentActivity) =
@@ -49,8 +33,13 @@ class FormbricksFragmentRotationInstrumentedTest {
     fun anOpenSurveyIsRebuiltWhenTheHostIsRecreated() {
         ActivityScenario.launch(FragmentActivity::class.java).use { scenario ->
             lateinit var before: FormbricksFragment
+            val events = beginShow("show-one", SurveyOverlay.LIGHT)
             scenario.onActivity { activity ->
-                FormbricksFragment.show(activity.supportFragmentManager, "survey-one")
+                FormbricksFragment.show(
+                    activity.supportFragmentManager,
+                    "show-one",
+                    SurveyOverlay.LIGHT
+                )
                 before = surveysIn(activity).single()
             }
 
@@ -59,8 +48,34 @@ class FormbricksFragmentRotationInstrumentedTest {
             scenario.onActivity { activity ->
                 val after = surveysIn(activity).single()
                 assertNotSame("the survey is a new instance", before, after)
-                assertEquals("survey-one", after.requireArguments().getString("survey_id"))
+                assertEquals("show-one", after.requireArguments().getString("show_id"))
+                assertEquals(
+                    "only the show id is in the arguments",
+                    2,
+                    after.requireArguments().size()
+                )
+            }
+            assertEquals(
+                "a recreation does not end the show",
+                emptyList<SurveyShowEvent>(),
+                events.toList()
+            )
+        }
+    }
+
+    @Test
+    fun aSurveyThatGoesWithItsHostEndsItsShowOnce() {
+        val events = beginShow("show-one", SurveyOverlay.NONE)
+        ActivityScenario.launch(FragmentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                FormbricksFragment.show(
+                    activity.supportFragmentManager,
+                    "show-one",
+                    SurveyOverlay.NONE
+                )
             }
         }
+        // The host finished: the survey went with it, so SDK Core must hear that the show ended.
+        assertEquals(listOf<SurveyShowEvent>(SurveyShowEvent.Closed), events.toList())
     }
 }
