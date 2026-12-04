@@ -21,11 +21,13 @@ before 6.3, a copy that fails its check). Before a release, refresh it from Clou
 both files it writes:
 
 ```sh
-scripts/update-bundled-sdk-core.sh   # or pass another server's https://.../js/sdk/mobile.json
+# <sha>: the pushed formbricks/formbricks commit that built this copy, whose
+# packages/sdk-core/mobile-build.json records the same version and sha256.
+scripts/update-bundled-sdk-core.sh --commit <sha>   # or add another server's https://.../js/sdk/mobile.json
 ```
 
-It refuses a file whose SHA-256 doesn't match the manifest. CI checks the committed file against its
-recorded hash.
+It refuses a file whose SHA-256 doesn't match the manifest, or whose version and SHA-256 the commit
+doesn't record. CI checks the committed file against its recorded hash and its source commit on GitHub.
 
 ## Release
 
