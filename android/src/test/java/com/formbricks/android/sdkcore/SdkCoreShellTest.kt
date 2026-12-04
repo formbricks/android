@@ -242,6 +242,31 @@ class SdkCoreShellTest {
     }
 
     @Test
+    fun aRestartedCopyIsSetUpAgainBeforeAnyOtherCall() {
+        nextEngine = { PuppetSdkCoreEngine(needsSetup = true) }
+        val shell = startedShell()
+        val setupArgs = buildJsonObject {
+            put("appUrl", APP_URL)
+            put("workspaceId", "workspace-1")
+            put("appearance", "light")
+        }
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("setup", setupArgs))
+        shell.call("setAppearance", buildJsonObject { put("appearance", "dark") })
+
+        engine().listener?.onFailure("the WebView renderer crashed")
+
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("track"))
+        assertEquals(2, engines.size)
+        val restarted = engine().received.filter { it.string("type") == "command" }
+        assertEquals(
+            listOf("setup", "setAppearance", "track"),
+            restarted.map { it.string("name") }
+        )
+        assertEquals(setupArgs, restarted[0]["args"])
+        assertEquals(JsonPrimitive("dark"), (restarted[1]["args"] as JsonObject)["appearance"])
+    }
+
+    @Test
     fun aSecondDeathBreaksTheCopyWithoutCrashingAndTheNextStartRetries() {
         val shell = startedShell()
         engine().listener?.onFailure("the WebView renderer crashed")

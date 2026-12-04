@@ -129,6 +129,8 @@ internal class FakeSurveyPresenter : SdkCoreSurveyPresenter {
  * - [hangsConnecting]: the engine never gets as far as running the code.
  * - [connectDelayMs], [readyDelayMs]: how long the engine takes to start, and SDK Core to answer.
  * - [diesOnStart]: the engine dies on `start`, as a crashed renderer or isolate does.
+ * - [needsSetup]: like the real SDK Core, every command but `setup` answers `not_setup` until a
+ *   `setup` arrived.
  */
 internal class PuppetSdkCoreEngine(
     private val readyProtocol: Int? = 1,
@@ -138,7 +140,8 @@ internal class PuppetSdkCoreEngine(
     private val diesOnStart: Boolean = false,
     private val hangsConnecting: Boolean = false,
     private val connectDelayMs: Long = 0,
-    private val readyDelayMs: Long = 0
+    private val readyDelayMs: Long = 0,
+    private val needsSetup: Boolean = false
 ) : SdkCoreEngine {
     override val name: String = "Puppet"
 
@@ -148,6 +151,9 @@ internal class PuppetSdkCoreEngine(
     @Volatile
     var isClosed = false
     val received = CopyOnWriteArrayList<JsonObject>()
+
+    @Volatile
+    private var isSetUp = false
 
     override fun start(code: String, listener: SdkCoreEngine.Listener) {
         this.listener = listener
@@ -195,7 +201,13 @@ internal class PuppetSdkCoreEngine(
             }
 
             "command" -> {
-                val code = (message["args"] as? JsonObject)?.string("code").orEmpty()
+                if (message.string("name") == "setup") isSetUp = true
+                val notSetUp = needsSetup && !isSetUp
+                val code = if (notSetUp) {
+                    "fail:${SdkCoreCommandResult.NOT_SETUP}"
+                } else {
+                    (message["args"] as? JsonObject)?.string("code").orEmpty()
+                }
                 emit(
                     buildJsonObject {
                         put("type", "command.result")

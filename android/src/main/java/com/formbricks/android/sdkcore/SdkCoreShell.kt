@@ -8,6 +8,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -31,7 +32,8 @@ internal enum class SdkCoreLogLevel { ERROR, WARN, INFO, DEBUG }
  *   session; the Loader deletes it and marks its hash bad.
  * - An engine that fails before the code runs, or the bundled copy failing, breaks the shell: one
  *   error, waiting calls end as `not_setup`, and the next [start] (the next `setup`) tries again.
- * - An engine that dies after `ready` starts the same copy again, once per setup.
+ * - An engine that dies after `ready` starts the same copy again, once per setup, and sends it the
+ *   last `setup` and appearance before any other call.
  */
 internal class SdkCoreShell(private val dependencies: Dependencies) {
     class Dependencies(
@@ -74,6 +76,17 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
 
     /** Bumped whenever an engine starts or goes away, so a late answer from an earlier one is dropped. */
     private var generation = 0
+
+    /**
+     * What a restarted SDK Core needs again, since it keeps them only in memory: the last `setup`
+     * args, and the last appearance from `setup` or `setAppearance`.
+     */
+    private var lastSetupArgs: JsonObject? = null
+    private var lastAppearance: JsonElement? = null
+
+    /** Sent before the waiting calls once the restarted copy is ready. */
+    private var replayOnReady: List<SdkCoreCall> = emptyList()
+
     private var appUrl: String? = null
     private var appOrigin: SdkCoreOrigin? = null
     private var loggingEnabled = false
@@ -132,6 +145,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     ) {
         enqueue {
             if (name == "logout") dependencies.clearOldSdkUser()
+            remember(name, args)
             nextCallId += 1
             val call = SdkCoreCall("call-$nextCallId", name, args, completion)
             when (state) {
@@ -175,12 +189,21 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         }
     }
 
+    private fun remember(name: String, args: JsonObject) {
+        if (name == "setup") lastSetupArgs = args
+        val appearance = args["appearance"]
+        if (appearance != null && (name == "setup" || name == "setAppearance")) {
+            lastAppearance = appearance
+        }
+    }
+
     /** Calls wait while the Loader picks; a pick that comes back after a shutdown is dropped. */
     private fun load() {
         generation += 1
         val loadGeneration = generation
         state = State.LOADING
         mayRestart = true
+        replayOnReady = emptyList()
         dependencies.loader.pickCopy(appUrl.orEmpty()) { picked ->
             enqueue { if (generation == loadGeneration && state == State.LOADING) runCopy(picked) }
         }
@@ -331,8 +354,25 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         dependencies.log(SdkCoreLogLevel.ERROR, "$failure. SDK Core starts again.")
         tearDownEngine(sendStop = false)
         calls.failAll(SdkCoreCommandResult.NOT_SETUP, failure)
+        replayOnReady = replayCalls()
         state = State.LOADING
         runCopy(running)
+    }
+
+    /** `setup` first: SDK Core refuses everything else as `not_setup` until it has run. */
+    private fun replayCalls(): List<SdkCoreCall> {
+        val setupArgs = lastSetupArgs ?: return emptyList()
+        val appearance = lastAppearance
+        val replay = mutableListOf(replayCall("setup", setupArgs))
+        if (appearance != null) {
+            replay += replayCall("setAppearance", buildJsonObject { put("appearance", appearance) })
+        }
+        return replay
+    }
+
+    private fun replayCall(name: String, args: JsonObject): SdkCoreCall {
+        nextCallId += 1
+        return SdkCoreCall("call-$nextCallId", name, args, completion = null)
     }
 
     private fun breakDown(reason: String) {
@@ -421,7 +461,9 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
             "SDK Core $coreVersion ($kind), protocol $expected, engine $engineName"
         )
         source?.let(dependencies.loader::didStart)
-        calls.takeWaiting().forEach(::send)
+        val replay = replayOnReady
+        replayOnReady = emptyList()
+        (replay + calls.takeWaiting()).forEach(::send)
     }
 
     private fun log(message: JsonObject) {
