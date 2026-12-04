@@ -84,13 +84,16 @@ class JavascriptBridgeInstrumentedTest {
                 )
             }
 
-            assertTrue(
-                "the survey's close never reached the SDK",
-                callback.closed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            )
-            // A WebView left alive without a renderer-crash handler would take the test process
-            // down when a later test kills the shared renderer.
-            scenario.onActivity { webView.destroy() }
+            try {
+                assertTrue(
+                    "the survey's close never reached the SDK",
+                    callback.closed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                )
+            } finally {
+                // A WebView left alive without a renderer-crash handler would take the test
+                // process down when a later test kills the shared renderer.
+                scenario.onActivity { webView.destroy() }
+            }
         }
 
         assertEquals(

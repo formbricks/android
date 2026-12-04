@@ -96,21 +96,22 @@ internal fun interface SdkCoreFileFetcher {
  * if a server could send the request elsewhere. Any other redirect reaches SDK Core as it came.
  * The Loader's GETs go through the same client, under the same rules.
  */
-internal class OkHttpSdkCoreTransport(
-    client: OkHttpClient = OkHttpClient.Builder()
+internal class OkHttpSdkCoreTransport(client: OkHttpClient = OkHttpClient()) :
+    SdkCoreHttpTransport,
+    SdkCoreFileFetcher {
+    // OkHttp's own redirects would happen inside `proceed`, past the origin check. The check is
+    // first in line, so every hop is checked before it is sent.
+    private val client = client.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .build()
-) : SdkCoreHttpTransport,
-    SdkCoreFileFetcher {
-    // First in line, so every hop is checked before it is sent.
-    private val client = client.newBuilder().apply { interceptors().add(0, ::followSameOrigin) }
+        .apply { interceptors().add(0, ::followSameOrigin) }
         .build()
 
     override fun perform(request: SdkCoreHttpRequest, done: (SdkCoreHttpOutcome) -> Unit) {
         // `timeoutMs` is a hint: SDK Core owns the timeout and ignores late answers, so this one
-        // only has to be later than SDK Core's.
-        val timeoutMs = (request.timeoutMs ?: DEFAULT_TIMEOUT_MS) + TIMEOUT_MARGIN_MS
+        // only has to be later than SDK Core's. Capped, as OkHttp refuses one past Int.MAX_VALUE.
+        val hintMs = (request.timeoutMs ?: DEFAULT_TIMEOUT_MS).coerceAtMost(MAX_TIMEOUT_MS)
+        val timeoutMs = hintMs + TIMEOUT_MARGIN_MS
         execute(request, timeoutMs, { done(SdkCoreHttpOutcome.NetworkError) }) { response ->
             val headers = response.headers.names().associate { name ->
                 name.lowercase(Locale.ROOT) to response.headers.values(name).joinToString(", ")
@@ -188,16 +189,33 @@ internal class OkHttpSdkCoreTransport(
             return null
         }
         val next = request.newBuilder().url(target)
-        // 307 and 308 repeat the request; the others turn it into a GET, as browsers do.
-        val keepsMethod = response.code == 307 || response.code == 308
-        return if (keepsMethod) next.build() else next.get().build()
+        // As browsers do (Fetch): a 303 turns all but HEAD into a GET, a 301 or 302 only a POST.
+        val becomesGet = when (response.code) {
+            303 -> request.method != "HEAD"
+            301, 302 -> request.method == "POST"
+            else -> false
+        }
+        if (!becomesGet) return next.build()
+        BODY_HEADERS.forEach { next.removeHeader(it) }
+        return next.get().build()
     }
 
     companion object {
         private const val DEFAULT_TIMEOUT_MS = 10_000L
+        private const val MAX_TIMEOUT_MS = 10 * 60_000L
         private const val TIMEOUT_MARGIN_MS = 5_000L
         private const val MAX_REDIRECTS = 5
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+        /** Dropped with the body when a redirect turns the request into a GET. */
+        private val BODY_HEADERS = listOf(
+            "Content-Type",
+            "Content-Length",
+            "Content-Encoding",
+            "Content-Language",
+            "Content-Location",
+            "Transfer-Encoding"
+        )
     }
 }
 

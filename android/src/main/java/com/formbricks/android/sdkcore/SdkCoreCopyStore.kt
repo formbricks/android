@@ -135,7 +135,13 @@ internal class SdkCoreCopyStore(
 
     private fun writeAtomically(target: File, bytes: ByteArray) {
         val temporary = File(target.parentFile, "${target.name}.tmp")
-        temporary.writeBytes(bytes)
+        try {
+            temporary.writeBytes(bytes)
+        } catch (error: IOException) {
+            // A full disk leaves part of the file; nothing else would ever delete it.
+            remove(temporary)
+            throw error
+        }
         if (!temporary.renameTo(target)) {
             remove(temporary)
             throw IOException("Could not write $target")

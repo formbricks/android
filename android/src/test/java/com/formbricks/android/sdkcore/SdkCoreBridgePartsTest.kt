@@ -34,6 +34,19 @@ class SdkCoreBridgePartsTest {
     }
 
     @Test
+    fun theCallQueueNeverDropsSetup() {
+        val calls = SdkCoreCalls {}
+        calls.wait(SdkCoreCall("setup", "setup", JsonObject(emptyMap()), null))
+        repeat(101) { index ->
+            calls.wait(SdkCoreCall("call-$index", "track", JsonObject(emptyMap()), null))
+        }
+        assertEquals(
+            listOf("setup") + (2 until 101).map { "call-$it" },
+            calls.takeWaiting().map { it.id }
+        )
+    }
+
+    @Test
     fun failAllEndsWaitingAndInFlightCalls() {
         val results = mutableListOf<SdkCoreCommandResult>()
         val calls = SdkCoreCalls {}

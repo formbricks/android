@@ -283,6 +283,20 @@ class SdkCoreShellTest {
     }
 
     @Test
+    fun aForcedSetupOnARunningCopyAllowsAnotherRestart() {
+        val shell = startedShell()
+        engine().listener?.onFailure("the WebView renderer crashed")
+        assertEquals(SdkCoreShell.State.READY, shell.settled())
+        shell.start(APP_URL, loggingEnabled = false)
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("setup"))
+
+        engine().listener?.onFailure("the WebView renderer crashed again")
+
+        assertEquals(SdkCoreShell.State.READY, shell.settled())
+        assertEquals(3, engines.size)
+    }
+
+    @Test
     fun messagesFromAnEngineThatHasGoneAreDropped() {
         val shell = startedShell()
         val old = engine()
@@ -389,7 +403,9 @@ class SdkCoreShellTest {
     @Test
     fun onlyTheAppUrlsOriginIsAnsweredAndBodiesAreNeverLogged() {
         val shell = startedShell()
-        shell.emit(httpRequest("r1", "$APP_URL/api/v1/environment"))
+        shell.emit(
+            httpRequest("r1", "$APP_URL/api/v1/environment", method = "POST", body = "posted body")
+        )
         shell.emit(httpRequest("r2", "https://other.formbricks.test/steal"))
         shell.settled()
 

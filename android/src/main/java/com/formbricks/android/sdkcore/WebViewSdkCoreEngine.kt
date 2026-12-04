@@ -60,7 +60,16 @@ internal class WebViewSdkCoreEngine(private val context: Context) : SdkCoreEngin
         }
         created.addJavascriptInterface(Host(), HOST_NAME)
         created.webViewClient = Client(code)
-        synchronized(lock) { webView = created }
+        // A close() that came while the WebView was made found none to destroy.
+        val closedMeanwhile = synchronized(lock) {
+            if (!isClosed) webView = created
+            isClosed
+        }
+        if (closedMeanwhile) {
+            created.removeJavascriptInterface(HOST_NAME)
+            created.destroy()
+            return
+        }
         created.loadDataWithBaseURL(null, PAGE, "text/html", "utf-8", null)
     }
 

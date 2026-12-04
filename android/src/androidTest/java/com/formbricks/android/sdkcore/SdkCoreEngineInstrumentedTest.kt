@@ -150,8 +150,10 @@ class SdkCoreEngineInstrumentedTest(private val engine: EngineUnderTest) {
         val (created, recorder) = started(TIMER_CORE)
         created.send("{}")
         created.close()
+        // The timer may still report before close() on a slow device; nothing may come after it.
+        val atClose = recorder.messages.toList()
         Thread.sleep(300)
-        assertEquals(emptyList<String>(), recorder.messages.toList())
+        assertEquals(atClose, recorder.messages.toList())
     }
 
     @Test

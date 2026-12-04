@@ -30,7 +30,8 @@ internal class SdkCoreCall(
 
 /**
  * The calls that wait for SDK Core, and those sent but not yet answered. Calls made before `ready`
- * wait here, at most [LIMIT] of them: the oldest is dropped with a warning (spec section 3).
+ * wait here, at most [LIMIT] of them: the oldest is dropped with a warning (spec section 3), but
+ * never a `setup`, since SDK Core refuses every other call until it has run.
  *
  * Not thread-safe: the shell uses it on its own thread only.
  */
@@ -41,7 +42,8 @@ internal class SdkCoreCalls(private val warn: (String) -> Unit) {
     fun wait(call: SdkCoreCall) {
         waiting.addLast(call)
         if (waiting.size <= LIMIT) return
-        val dropped = waiting.removeFirst()
+        val dropped = waiting.firstOrNull { it.name != "setup" } ?: waiting.first()
+        waiting.remove(dropped)
         warn("Dropped \"${dropped.name}\": $LIMIT calls already wait for SDK Core")
         dropped.finish(
             SdkCoreCommandResult.Failure(

@@ -8,13 +8,14 @@ import androidx.javascriptengine.JavaScriptSandbox
 import androidx.javascriptengine.Message
 import androidx.javascriptengine.MessagePort
 import androidx.javascriptengine.MessagePortClient
+import androidx.javascriptengine.SandboxDeadException
 import androidx.javascriptengine.TerminationInfo
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
-import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -31,11 +32,14 @@ import java.util.concurrent.TimeUnit
 internal class SandboxSdkCoreEngine(private val context: Context) : SdkCoreEngine {
     override val name: String = NAME
 
-    /** Messages from the isolate and timers run here, one at a time and in order. */
+    /**
+     * Messages from the isolate and timers run here, one at a time and in order. A cleared timer
+     * leaves the queue at once, not when its delay is up.
+     */
     private val thread: ScheduledExecutorService =
-        Executors.newSingleThreadScheduledExecutor { runnable ->
+        ScheduledThreadPoolExecutor(1) { runnable ->
             Thread(runnable, "formbricks-sdk-core-sandbox").apply { isDaemon = true }
-        }
+        }.apply { removeOnCancelPolicy = true }
 
     /**
      * [thread] for callbacks the sandbox library makes. A callback that arrives after [close] is
@@ -122,6 +126,9 @@ internal class SandboxSdkCoreEngine(private val context: Context) : SdkCoreEngin
                     fail("SDK Core did not start in the sandbox: $result")
                 }
             } catch (e: ExecutionException) {
+                // fail() shuts [thread] down, so the termination callback that would forget the
+                // dead sandbox may never run.
+                if (e.cause is SandboxDeadException) SdkCoreSandbox.forget(sandbox)
                 fail(e.cause?.message ?: e.message ?: "the start script failed")
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()

@@ -65,7 +65,10 @@ class OldSdkJourneyInstrumentedTest(private val engine: EngineUnderTest) {
         setUpFormbricks()
 
         Formbricks.track("checkout")
-        Formbricks.shell.callAndWait("track", buildJsonObject { put("code", "checkout") })
+        assertEquals(
+            SdkCoreCommandResult.Ok,
+            Formbricks.shell.callAndWait("track", buildJsonObject { put("code", "checkout") })
+        )
         assertEquals(0, presenter.presentedProps.size)
         assertEquals(0, userBodies.size)
 
@@ -121,7 +124,10 @@ class OldSdkJourneyInstrumentedTest(private val engine: EngineUnderTest) {
             assertEquals(true, live.contains("displaysKey"))
 
             Formbricks.logout()
-            Formbricks.shell.callAndWait("track", buildJsonObject { put("code", "checkout") })
+            assertEquals(
+                SdkCoreCommandResult.Ok,
+                Formbricks.shell.callAndWait("track", buildJsonObject { put("code", "checkout") })
+            )
             assertEquals(
                 setOf(
                     SharedPreferencesSdkCoreStorage.KEY,

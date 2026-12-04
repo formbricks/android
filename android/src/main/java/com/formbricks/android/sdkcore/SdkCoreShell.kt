@@ -26,7 +26,8 @@ internal enum class SdkCoreLogLevel { ERROR, WARN, INFO, DEBUG }
  *
  * All state lives on one serial thread, and every message from SDK Core is handled there, never
  * while JS is on the stack. The app never crashes:
- * - Calls made before `ready` wait, up to 100; the oldest is dropped with a warning.
+ * - Calls made before `ready` wait, up to 100; the oldest other than `setup` is dropped with a
+ *   warning.
  * - A downloaded copy that throws during `start`, sends no `ready` in time, speaks another
  *   protocol, or whose engine dies once its code runs, gives way to the bundled copy in the same
  *   session; the Loader deletes it and marks its hash bad.
@@ -145,6 +146,8 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     ) {
         enqueue {
             if (name == "logout") dependencies.clearOldSdkUser()
+            // A forced setup on a running copy skips load(), which re-arms the restart otherwise.
+            if (name == "setup") mayRestart = true
             remember(name, args)
             nextCallId += 1
             val call = SdkCoreCall("call-$nextCallId", name, args, completion)

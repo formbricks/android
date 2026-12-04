@@ -103,7 +103,10 @@ class BundledSdkCoreJourneyInstrumentedTest(private val engine: EngineUnderTest)
         // 3. "Show once": the same action shows nothing now. SDK Core runs commands one at a
         // time, so once the second track is answered, the first has been decided too.
         Formbricks.track("checkout")
-        Formbricks.shell.callAndWait("track", buildJsonObject { put("code", "checkout") })
+        assertEquals(
+            SdkCoreCommandResult.Ok,
+            Formbricks.shell.callAndWait("track", buildJsonObject { put("code", "checkout") })
+        )
         assertEquals(1, presenter.presentedProps.size)
         assertEquals(emptyList<String>(), logs.messages(SdkCoreLogLevel.ERROR))
     }

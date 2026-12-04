@@ -104,12 +104,42 @@ class OkHttpSdkCoreTransportTest {
     }
 
     @Test
-    fun a303TurnsAPostIntoAGetWithoutABody() {
+    fun a303TurnsAPostIntoAGetWithoutABodyOrItsHeaders() {
         reply("/form", 303, location = "/result")
         reply("/result", 200)
-        perform("$APP/form", method = "POST", body = "{\"a\":1}")
+        perform(
+            "$APP/form",
+            method = "POST",
+            body = "{\"a\":1}",
+            headers = mapOf("Content-Type" to "application/json", "x-api-key" to "k")
+        )
         assertEquals(listOf("POST", "GET"), requested.map { it.method })
         assertNull(requested.last().body)
+        assertNull(requested.last().header("Content-Type"))
+        assertEquals("k", requested.last().header("x-api-key"))
+    }
+
+    @Test
+    fun a302TurnsOnlyAPostIntoAGet() {
+        reply("/form", 302, location = "/again")
+        reply("/again", 200)
+        perform("$APP/form", method = "PUT", body = "{\"a\":1}")
+        perform("$APP/form", method = "POST", body = "{\"a\":1}")
+        assertEquals(listOf("PUT", "PUT", "POST", "GET"), requested.map { it.method })
+    }
+
+    @Test
+    fun aHugeTimeoutHintStillGetsAnAnswer() {
+        reply("/api", 200, "ok")
+        val outcome = AtomicReference<SdkCoreHttpOutcome>()
+        val done = CountDownLatch(1)
+        val request = SdkCoreHttpRequest("GET", "$APP/api", emptyMap(), null, Long.MAX_VALUE)
+        transport.perform(request) {
+            outcome.set(it)
+            done.countDown()
+        }
+        assertTrue("no answer", done.await(10, TimeUnit.SECONDS))
+        assertEquals(200, (outcome.get() as SdkCoreHttpOutcome.Answer).status)
     }
 
     @Test

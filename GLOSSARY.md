@@ -15,7 +15,7 @@ programming concepts, and no implementation details.
 
 **SDK Core** — The shared JavaScript that decides which survey shows, built in the Formbricks monorepo. The SDK is a shell that runs it and does what it asks.
 
-**Protocol** — SDK Core's major version. The shell runs only copies of its own protocol.
+**Protocol** — The version of the contract between the shell and SDK Core, separate from SDK Core's release version. The shell runs only copies of its own protocol.
 
 **Manifest** — The server's list of SDK Core copies, with version and SHA-256, at `<appUrl>/js/sdk/mobile.json`.
 

@@ -283,8 +283,8 @@ class SdkCoreLoaderTest {
             launch()
             assertEquals(url, bundledInfo, infoLines.last())
             assertEquals(url, listOf("/js/sdk/mobile.json"), requested)
+            assertFalse(url, server.requests.any { it.url.host == "elsewhere.test" })
         }
-        assertFalse(server.requests.any { it.url.host == "elsewhere.test" })
         assertEquals(
             3,
             logs.messages(SdkCoreLogLevel.WARN).count { it.contains("only the app URL's origin") }
