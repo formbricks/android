@@ -225,7 +225,7 @@ class SdkCoreShellTest {
         shell.emit(
             message("survey.show") {
                 put("id", "show-1")
-                put("props", JsonObject(emptyMap()))
+                put("props", showProps())
             }
         )
         engine().listener?.onFailure("the JavaScriptSandbox isolate stopped")
@@ -449,6 +449,20 @@ class SdkCoreShellTest {
         assertEquals("network", response.string("error"))
     }
 
+    @Test
+    fun aStartWithAnotherAppUrlWhileRunningKeepsTheFirstOrigin() {
+        val shell = startedShell()
+        shell.start("https://other.formbricks.test", loggingEnabled = true)
+        shell.emit(httpRequest("r1", "$APP_URL/api/v1/environment"))
+        shell.emit(httpRequest("r2", "https://other.formbricks.test/api/v1/environment"))
+        shell.settled()
+
+        assertEquals(listOf("$APP_URL/api/v1/environment"), requests.map { it.url })
+        val responses = engine().received.filter { it.string("type") == "http.response" }
+        assertEquals(JsonPrimitive(200), responses.single { it.string("id") == "r1" }["status"])
+        assertEquals("network", responses.single { it.string("id") == "r2" }.string("error"))
+    }
+
     private fun httpRequest(id: String, url: String, method: String = "GET", body: String? = null) =
         message("http.request") {
             put("id", id)
@@ -461,10 +475,47 @@ class SdkCoreShellTest {
 
     // Surveys
 
+    private fun showProps(appUrl: String? = APP_URL) = buildJsonObject {
+        if (appUrl != null) put("appUrl", appUrl)
+    }
+
+    private fun show(id: String, appUrl: String?) = message("survey.show") {
+        put("id", id)
+        put("props", showProps(appUrl))
+    }
+
+    /** The renderer loads from the survey's `appUrl`, so SDK Core can't point it at another server. */
+    @Test
+    fun aShowOnlyOpensOnTheOriginTheShellRunsWith() {
+        val shell = startedShell()
+        // SDK Core refuses a setup for another server; the shell keeps the first one too.
+        shell.start("https://other.formbricks.test", loggingEnabled = true)
+        val refused = listOf(
+            "https://other.formbricks.test",
+            "http://app.formbricks.test",
+            "https://app.formbricks.test:8443",
+            "javascript:alert(1)",
+            "file:///sdcard/surveys.js",
+            "not a url",
+            null
+        )
+        refused.forEachIndexed { index, appUrl -> shell.emit(show("refused-$index", appUrl)) }
+        val sameOrigin = "HTTPS://App.Formbricks.test:443/"
+        shell.emit(show("accepted", sameOrigin))
+
+        assertEquals(listOf(showProps(sameOrigin)), presenter.presentedProps)
+        val failed = engine().received.filter { it.string("type") == "survey.failed" }
+        assertEquals(refused.indices.map { "refused-$it" }, failed.map { it.string("id") })
+        assertTrue(failed.all { it.string("reason").orEmpty().contains("appUrl") })
+    }
+
     @Test
     fun aShowIsPresentedWithItsPropsAndASecondOneIsBusy() {
         val shell = startedShell()
-        val props = buildJsonObject { put("survey", buildJsonObject { put("id", "s1") }) }
+        val props = buildJsonObject {
+            put("appUrl", APP_URL)
+            put("survey", buildJsonObject { put("id", "s1") })
+        }
         shell.emit(
             message("survey.show") {
                 put("id", "show-1")
@@ -490,7 +541,7 @@ class SdkCoreShellTest {
         shell.emit(
             message("survey.show") {
                 put("id", "show-1")
-                put("props", JsonObject(emptyMap()))
+                put("props", showProps())
             }
         )
         presenter.send(SurveyShowEvent.DisplayCreated)
@@ -515,7 +566,7 @@ class SdkCoreShellTest {
         shell.emit(
             message("survey.show") {
                 put("id", "show-1")
-                put("props", JsonObject(emptyMap()))
+                put("props", showProps())
             }
         )
         shell.settled()
@@ -529,7 +580,7 @@ class SdkCoreShellTest {
         shell.emit(
             message("survey.show") {
                 put("id", "show-1")
-                put("props", JsonObject(emptyMap()))
+                put("props", showProps())
             }
         )
         presenter.send(SurveyShowEvent.ResponseCreated("resp-1"))
@@ -554,7 +605,7 @@ class SdkCoreShellTest {
         shell.emit(
             message("survey.show") {
                 put("id", "show-1")
-                put("props", JsonObject(emptyMap()))
+                put("props", showProps())
             }
         )
         shell.emit(

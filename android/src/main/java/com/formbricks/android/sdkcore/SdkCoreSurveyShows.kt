@@ -52,7 +52,11 @@ internal class SdkCoreSurveyShows(
     /** Bumped by [reset], so an event from a show of an engine that has gone is dropped. */
     private var epoch = 0
 
-    fun show(message: JsonObject) {
+    /**
+     * The survey page loads the renderer from the survey's `appUrl`, so a show opens only on
+     * [appOrigin], the origin the shell runs with: SDK Core can't point it at another server.
+     */
+    fun show(message: JsonObject, appOrigin: SdkCoreOrigin?) {
         val id = message.string("id") ?: return
         if (openShowId != null) {
             send(ended(id, FAILED, "busy"))
@@ -61,6 +65,11 @@ internal class SdkCoreSurveyShows(
         val props = message["props"] as? JsonObject
         if (props == null) {
             send(ended(id, FAILED, "survey.show carried no props"))
+            return
+        }
+        val origin = SdkCoreOrigin.of(props.string("appUrl"))
+        if (origin == null || origin != appOrigin) {
+            send(ended(id, FAILED, "the survey's appUrl is not on the app URL's origin"))
             return
         }
         openShowId = id

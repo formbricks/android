@@ -110,7 +110,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         "storage.remove" to { _ -> dependencies.storage.remove() },
         "http.request" to ::answerHttp,
         "command.result" to ::settle,
-        "survey.show" to surveys::show,
+        "survey.show" to { message -> surveys.show(message, appOrigin) },
         "survey.close" to surveys::close,
         "survey.update" to surveys::update,
         "log" to ::log
@@ -125,13 +125,18 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
             State.IDLE
         }
 
-    /** Starts SDK Core for [appUrl], unless it runs already. Only [appUrl]'s origin gets HTTP answers. */
+    /**
+     * Starts SDK Core for [appUrl], unless it runs already. Only [appUrl]'s origin gets HTTP answers.
+     * While SDK Core runs, the first app URL stays: SDK Core refuses a setup for another one.
+     */
     fun start(appUrl: String, loggingEnabled: Boolean) {
         enqueue {
-            this.appUrl = appUrl
-            appOrigin = SdkCoreOrigin.of(appUrl)
             this.loggingEnabled = loggingEnabled
-            if (state == State.IDLE || state == State.BROKEN) load()
+            if (state == State.IDLE || state == State.BROKEN) {
+                this.appUrl = appUrl
+                appOrigin = SdkCoreOrigin.of(appUrl)
+                load()
+            }
         }
     }
 

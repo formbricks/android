@@ -40,7 +40,7 @@ class FragmentSurveyPresenterInstrumentedTest {
     }
 
     private fun present(manager: FragmentManager?, props: JsonObject = props()) {
-        FragmentSurveyPresenter(fragmentManager = { manager }, appUrl = { APP_URL })
+        FragmentSurveyPresenter(fragmentManager = { manager })
             .present("show-1", props) { events.add(it) }
     }
 
@@ -71,15 +71,6 @@ class FragmentSurveyPresenterInstrumentedTest {
             present(managerOf(scenario))
             waitUntil("the survey is shown") { surveysIn(scenario) == 1 }
             assertEquals(emptyList<SurveyShowEvent>(), events.toList())
-        }
-    }
-
-    @Test
-    fun aSurveyFromAnotherOriginNeverShows() {
-        ActivityScenario.launch(FragmentActivity::class.java).use { scenario ->
-            present(managerOf(scenario), props(appUrl = "https://evil.formbricks.test"))
-            assertTrue(failure().contains("appUrl"))
-            assertEquals(0, surveysIn(scenario))
         }
     }
 
