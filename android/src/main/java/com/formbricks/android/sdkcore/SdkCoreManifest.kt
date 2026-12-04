@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** One SDK Core copy the manifest names. [url] is relative to the manifest (`mobile.umd.cjs?v=<sha12>`). */
+/** One SDK Core copy the manifest names. [url] is relative to the manifest (`mobile-<sha12>.umd.cjs`). */
 internal data class SdkCoreManifestCopy(
     val protocol: Int,
     val version: String,
