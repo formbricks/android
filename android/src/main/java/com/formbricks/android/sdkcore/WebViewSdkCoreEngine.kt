@@ -17,9 +17,9 @@ import androidx.annotation.VisibleForTesting
  * SDK Core in a hidden WebView: the backup engine, for phones whose WebView has no usable
  * JavaScriptSandbox (Android 7.x, or an old WebView). See [SdkCoreEngines].
  *
- * - The page is blank, with the CSP `default-src 'none'`, so nothing can load into it and
- *   `fetch` is refused. The WebView is never attached to a window, blocks network loads and
- *   follows no navigation.
+ * - The page is blank, with the CSP `default-src 'none'` (no forms or `<base>` either), so
+ *   nothing can load into it and `fetch` is refused. The WebView is never attached to a
+ *   window, blocks network loads and follows no navigation.
  * - SDK Core and the shell's helpers go in with one `evaluateJavascript`. JS reaches the shell
  *   through [Host], a `@JavascriptInterface`; the shell reaches JS by calling one global with
  *   `evaluateJavascript`, which does not wait for promises, so nothing here needs a result.
@@ -174,7 +174,8 @@ internal class WebViewSdkCoreEngine(private val context: Context) : SdkCoreEngin
         private const val HOST_NAME = "formbricksSdkCoreHost"
         private const val DELIVER_NAME = "__formbricksSdkCoreDeliver"
         private const val PAGE = "<!doctype html><html><head>" +
-            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'\">" +
+            "<meta http-equiv=\"Content-Security-Policy\" " +
+            "content=\"default-src 'none'; form-action 'none'; base-uri 'none'\">" +
             "</head><body></body></html>"
     }
 }

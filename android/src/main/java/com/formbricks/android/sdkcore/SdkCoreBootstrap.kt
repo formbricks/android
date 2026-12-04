@@ -108,8 +108,12 @@ internal object SdkCoreBootstrap {
         return before + "\n" + code + "\n;\n" + after
     }
 
-    /** A JS string literal for [value]. U+2028/2029 are escaped too, for engines before ES2019. */
+    /**
+     * A JS string literal for [value]. U+2028/2029 are escaped too, for engines before ES2019, and
+     * `<`, so a value inside an inline script can't end it with `</script>`.
+     */
     fun quote(value: String): String = JsonPrimitive(value).toString()
+        .replace("<", "\\u003c")
         .replace(" ", "\\u2028")
         .replace(" ", "\\u2029")
 

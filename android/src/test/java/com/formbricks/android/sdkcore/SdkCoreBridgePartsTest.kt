@@ -125,6 +125,14 @@ class SdkCoreBridgePartsTest {
         assertTrue(' ' !in quoted && '\n' !in quoted)
     }
 
+    /** The survey page puts the renderer URL into an inline script, which a `</script>` would end. */
+    @Test
+    fun aScriptStringCannotCloseTheInlineScript() {
+        val quoted = SdkCoreBootstrap.quote("https://app.test/</script><script>alert(1)//")
+        assertTrue(quoted, '<' !in quoted)
+        assertTrue(quoted.contains("\\u003c/script>"))
+    }
+
     @Test
     fun theBundledCodeIsAppendedUnchanged() {
         val code = "  // indented\n\tvar keep = `   template\n  literal`;"
