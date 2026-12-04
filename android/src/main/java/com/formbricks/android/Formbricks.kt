@@ -443,11 +443,12 @@ public object Formbricks {
         return isInitialized
     }
 
+    // SDK Core logs a failed command itself (`Global error: …`), so here it is only a debug line.
     private fun send(name: String, args: JsonObject = JsonObject(emptyMap())) {
         shell.call(name, args) { result ->
             if (result is SdkCoreCommandResult.Failure) {
                 val error = SdkCoreErrorMapping.error(result.code, result.message)
-                Logger.e("$name: ${error.message} (${result.message})")
+                Logger.d("$name failed: ${error.message} (${result.message})")
             }
         }
     }
