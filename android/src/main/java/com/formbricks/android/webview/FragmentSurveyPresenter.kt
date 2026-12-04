@@ -32,6 +32,12 @@ internal object ActiveSurvey {
     private var show: Show? = null
     private var fragment: FormbricksFragment? = null
 
+    /**
+     * The show [end] took off the screen. Its page can still report `Finished`: the renderer sends
+     * it once the response is saved, which can be just after the close (see [SdkCoreSurveyShows]).
+     */
+    private var ended: Show? = null
+
     fun begin(id: String, props: JsonObject, onEvent: (SurveyShowEvent) -> Unit) {
         synchronized(lock) { show = Show(id, props, onEvent) }
     }
@@ -47,15 +53,24 @@ internal object ActiveSurvey {
         synchronized(lock) { if (fragment === shown) fragment = null }
     }
 
-    /** What the page did, for show [id] only: a late event of an earlier show is dropped. */
+    /**
+     * What the page did, for show [id] only: a late event of an earlier show is dropped, except a
+     * `Finished` of the show that just ended.
+     */
     fun report(id: String, event: SurveyShowEvent) {
-        val onEvent = synchronized(lock) { show?.takeIf { it.id == id }?.onEvent } ?: return
+        val onEvent = synchronized(lock) {
+            val target = show?.takeIf { it.id == id }
+                ?: ended?.takeIf { it.id == id && event is SurveyShowEvent.Finished }
+            target?.onEvent
+        } ?: return
         onEvent(event)
     }
 
     /** Takes the survey off the screen and forgets it. Main thread only. */
     fun end() {
         val shown = synchronized(lock) {
+            // Without its props: a survey can be large, and only its events are needed now.
+            show?.let { ended = Show(it.id, JsonObject(emptyMap()), it.onEvent) }
             show = null
             fragment.also { fragment = null }
         }
