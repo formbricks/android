@@ -127,7 +127,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
 
     /**
      * Starts SDK Core for [appUrl], unless it runs already. Only [appUrl]'s origin gets HTTP answers.
-     * While SDK Core runs, the first app URL stays: SDK Core refuses a setup for another one.
+     * While SDK Core runs, the first app URL stays, and a `setup` for another origin is refused.
      */
     fun start(appUrl: String, loggingEnabled: Boolean) {
         enqueue {
@@ -150,6 +150,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         completion: ((SdkCoreCommandResult) -> Unit)? = null
     ) {
         enqueue {
+            if (name == "setup" && refusedForAnotherOrigin(args, completion)) return@enqueue
             if (name == "logout") dependencies.clearOldSdkUser()
             // A forced setup on a running copy skips load(), which re-arms the restart otherwise.
             if (name == "setup") mayRestart = true
@@ -195,6 +196,24 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         } catch (ignored: RejectedExecutionException) {
             // Shut down; nothing runs any more.
         }
+    }
+
+    /**
+     * SDK Core refuses a `setup` on another origin than the first one in its run, and the shell
+     * keeps that origin too. The shell refuses it before sending, so it is never replayed: a
+     * restarted SDK Core has no first origin yet and would take it.
+     */
+    private fun refusedForAnotherOrigin(
+        args: JsonObject,
+        completion: ((SdkCoreCommandResult) -> Unit)?
+    ): Boolean {
+        if (state != State.LOADING && state != State.READY) return false
+        val running = appOrigin ?: return false
+        val requested = SdkCoreOrigin.of(args.string("appUrl")) ?: return false
+        if (requested == running) return false
+        dependencies.log(SdkCoreLogLevel.ERROR, APP_URL_CHANGED)
+        completion?.invoke(SdkCoreCommandResult.Failure(INVALID_INPUT, APP_URL_CHANGED))
+        return true
     }
 
     private fun remember(name: String, args: JsonObject) {
@@ -495,5 +514,8 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
 
     companion object {
         const val READY_TIMEOUT_MS: Long = 10_000
+        private const val INVALID_INPUT = "invalid_input"
+        private const val APP_URL_CHANGED =
+            "The app URL changed. Restart the app to use the new server."
     }
 }

@@ -463,6 +463,32 @@ class SdkCoreShellTest {
         assertEquals("network", responses.single { it.string("id") == "r2" }.string("error"))
     }
 
+    @Test
+    fun aSetupForAnotherOriginIsRefusedAndNeverReplayed() {
+        val shell = startedShell()
+        val firstSetup = buildJsonObject {
+            put("appUrl", APP_URL)
+            put("workspaceId", "workspace-1")
+        }
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("setup", firstSetup))
+
+        val refused = shell.callAndWait(
+            "setup",
+            buildJsonObject {
+                put("appUrl", "https://other.formbricks.test")
+                put("workspaceId", "workspace-2")
+            }
+        )
+        assertEquals("invalid_input", (refused as? SdkCoreCommandResult.Failure)?.code)
+        assertEquals(1, engine().received.count { it.string("name") == "setup" })
+
+        engine().listener?.onFailure("the WebView renderer crashed")
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("track"))
+        assertEquals(2, engines.size)
+        val replayed = engine().received.filter { it.string("name") == "setup" }
+        assertEquals(listOf(firstSetup), replayed.map { it["args"] })
+    }
+
     private fun httpRequest(id: String, url: String, method: String = "GET", body: String? = null) =
         message("http.request") {
             put("id", id)
