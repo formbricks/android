@@ -18,7 +18,7 @@ import com.formbricks.android.model.javascript.CardRect
 internal sealed interface SurveyTouchRegion {
 
     /** Whether a touch at ([x], [y]) in physical pixels belongs to the survey. */
-    public fun accepts(x: Float, y: Float): Boolean
+    fun accepts(x: Float, y: Float): Boolean
 
     /**
      * Every touch belongs to the survey.
@@ -28,7 +28,7 @@ internal sealed interface SurveyTouchRegion {
      * never reports a rect — an older self-hosted server serves a bundle without
      * `onCardRectChange`, and behaving exactly as the SDK always did is the safe answer there.
      */
-    public data object Everything : SurveyTouchRegion {
+    data object Everything : SurveyTouchRegion {
         override fun accepts(x: Float, y: Float): Boolean = true
     }
 
@@ -39,7 +39,7 @@ internal sealed interface SurveyTouchRegion {
      * second before the close arrives. Without this state the SDK leaves a dead patch over a host
      * app that looks perfectly usable.
      */
-    public data object Nothing : SurveyTouchRegion {
+    data object Nothing : SurveyTouchRegion {
         override fun accepts(x: Float, y: Float): Boolean = false
     }
 
@@ -52,13 +52,13 @@ internal sealed interface SurveyTouchRegion {
      *
      * Right and bottom are exclusive, matching `RectF.contains`.
      */
-    public data class Card(val left: Float, val top: Float, val right: Float, val bottom: Float) :
+    data class Card(val left: Float, val top: Float, val right: Float, val bottom: Float) :
         SurveyTouchRegion {
         override fun accepts(x: Float, y: Float): Boolean =
             x >= left && x < right && y >= top && y < bottom
     }
 
-    public companion object {
+    companion object {
         /**
          * Maps a rect reported by the renderer onto a region.
          *
@@ -69,7 +69,7 @@ internal sealed interface SurveyTouchRegion {
          * A missing rect means the card is not on screen — deliberately *not* [Everything], which
          * means the renderer never reported at all.
          */
-        public fun forReported(rect: CardRect?, density: Float): SurveyTouchRegion {
+        fun forReported(rect: CardRect?, density: Float): SurveyTouchRegion {
             if (rect == null) return Nothing
             return Card(
                 left = rect.x * density,

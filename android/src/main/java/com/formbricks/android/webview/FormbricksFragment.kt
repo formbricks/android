@@ -154,7 +154,7 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
         }
     })
 
-    public var resultLauncher: ActivityResultLauncher<Intent> =
+    var resultLauncher: ActivityResultLauncher<Intent> =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
                 val intent: Intent? = result.data
@@ -415,12 +415,12 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
         isDismissing = false
     }
 
-    public companion object {
+    companion object {
         private val TAG: String by lazy { FormbricksFragment::class.java.simpleName }
         private const val ARG_SURVEY_ID = "survey_id"
         private const val ARG_PASSTHROUGH = "passthrough"
 
-        public fun show(childFragmentManager: FragmentManager, surveyId: String) {
+        fun show(childFragmentManager: FragmentManager, surveyId: String) {
             // The host app stays usable while a no-overlay survey is open, so it can track again
             // mid-survey. Without this a second survey would stack on top of the first.
             //

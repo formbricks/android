@@ -24,7 +24,7 @@ import com.google.gson.JsonObject
  * It generates the HTML string with the necessary data to render the survey.
  */
 internal class FormbricksViewModel : ViewModel() {
-    public var html: MutableLiveData<String> = MutableLiveData<String>()
+    var html: MutableLiveData<String> = MutableLiveData<String>()
 
     /**
      * The HTML template to render the Formbricks WebView.
@@ -147,7 +147,7 @@ internal class FormbricksViewModel : ViewModel() {
      * the page, so a change while the survey is open goes through `evaluateJavascript` instead of
      * loading again, which would lose the respondent's answers.
      */
-    public fun loadHtml(surveyId: String, appearance: String = "light") {
+    fun loadHtml(surveyId: String, appearance: String = "light") {
         val workspace = SurveyManager.workspaceDataHolder.guard { return }
         val json = getJson(workspace, surveyId, appearance)
         // Base64-encode the payload before embedding it in the HTML. Base64 output is

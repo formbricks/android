@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.formbricks.android.model.javascript.CardRect
 import com.formbricks.android.model.javascript.EventType
 import com.formbricks.android.model.javascript.FileUploadData
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,6 +21,9 @@ class WebAppInterfaceInstrumentedTest {
 
     internal class FakeCallback : WebAppInterface.WebAppCallback {
         var closed = false
+
+        /** Counts down on [onClose], for tests where the messages arrive on another thread. */
+        val closeSignal = CountDownLatch(1)
         var displayCreated = false
         var responseCreated = false
         var finished = false
@@ -33,6 +37,7 @@ class WebAppInterfaceInstrumentedTest {
         }
         override fun onClose() {
             closed = true
+            closeSignal.countDown()
         }
         override fun onDisplayCreated() {
             displayCreated = true

@@ -8,8 +8,8 @@ internal data class FileUploadData(
     @SerializedName("fileUploadParams") val fileUploadParams: FileUploadParams
 ) {
 
-    public companion object {
-        public fun from(string: String): FileUploadData =
+    companion object {
+        fun from(string: String): FileUploadData =
             Gson().fromJson(string, FileUploadData::class.java)
     }
 }
@@ -18,7 +18,7 @@ internal data class FileUploadParams(
     @SerializedName("allowedFileExtensions") val allowedFileExtensions: String?,
     @SerializedName("allowMultipleFiles") val allowMultipleFiles: Boolean
 ) {
-    public fun allowedExtensionsArray(): Array<String> = allowedFileExtensions?.split(",")?.map {
+    fun allowedExtensionsArray(): Array<String> = allowedFileExtensions?.split(",")?.map {
         it
     }?.toTypedArray() ?: arrayOf()
 }

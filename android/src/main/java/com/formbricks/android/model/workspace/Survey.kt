@@ -43,7 +43,7 @@ internal data class Survey(
 
 // / Defines the overlay style displayed behind a survey modal.
 @Serializable
-internal enum class SurveyOverlay(public val value: String) {
+internal enum class SurveyOverlay(val value: String) {
     // `@SerializedName` for Gson, `@SerialName` for kotlinx.serialization —
     // wire path is Gson, but kotlinx annotation kept for parity in case the
     // codec ever switches.
@@ -59,7 +59,7 @@ internal enum class SurveyOverlay(public val value: String) {
     @SerialName("dark")
     DARK("dark");
 
-    public companion object {
+    companion object {
         /**
          * The overlay a survey actually renders with: its own override, then the workspace
          * setting, then [NONE].
@@ -69,7 +69,7 @@ internal enum class SurveyOverlay(public val value: String) {
          * disagree the user gets either a backdrop they can tap through or a corner card that
          * freezes the app.
          */
-        public fun resolve(
+        fun resolve(
             surveyOverride: SurveyOverlay?,
             workspaceSetting: SurveyOverlay?
         ): SurveyOverlay = surveyOverride ?: workspaceSetting ?: NONE
