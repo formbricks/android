@@ -13,35 +13,18 @@ import java.lang.RuntimeException
 internal class WebAppInterface(private val callback: WebAppCallback?) {
 
     interface WebAppCallback {
-        public fun onClose()
-        public fun onDisplayCreated()
+        fun onClose()
+        fun onDisplayCreated()
 
         /** [responseId] is the server's id; renderers before Formbricks 6.3 send none. */
-        public fun onResponseCreated(responseId: String?)
+        fun onResponseCreated(responseId: String?)
+        fun onFinished(responseId: String?)
+        fun onFilePick(data: FileUploadData)
+        fun onSurveyLibraryLoadError()
 
-        /**
-         * Defaulted rather than abstract, from when [WebAppCallback] was public API: an abstract
-         * member would have stopped existing implementors compiling. It is internal now, and
-         * only the SDK implements it.
-         */
-        public fun onFinished(responseId: String?) {
-            // Intentionally empty; FormbricksFragment overrides it to do the real work.
-        }
-        public fun onFilePick(data: FileUploadData)
-        public fun onSurveyLibraryLoadError()
-
-        /**
-         * The survey card moved, resized, or left the screen ([rect] null).
-         *
-         * Defaulted for the same reason as [onFinished].
-         */
-        public fun onCardRectChange(rect: CardRect?) {
-            // Intentionally empty; FormbricksFragment overrides it.
-        }
-
-        public fun onSurveyRendered() {
-            // Intentionally empty; FormbricksFragment overrides it.
-        }
+        /** The survey card moved, resized, or left the screen ([rect] null). */
+        fun onCardRectChange(rect: CardRect?)
+        fun onSurveyRendered()
     }
 
     /**
@@ -87,7 +70,7 @@ internal class WebAppInterface(private val callback: WebAppCallback?) {
         }
     }
 
-    public companion object {
-        public const val INTERFACE_NAME: String = "FormbricksJavascript"
+    companion object {
+        const val INTERFACE_NAME: String = "FormbricksJavascript"
     }
 }

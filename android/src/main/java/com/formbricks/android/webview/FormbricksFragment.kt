@@ -158,7 +158,7 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
         }
     })
 
-    public var resultLauncher: ActivityResultLauncher<Intent> =
+    var resultLauncher: ActivityResultLauncher<Intent> =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
                 val intent: Intent? = result.data
@@ -447,7 +447,7 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
         isDismissing = false
     }
 
-    public companion object {
+    companion object {
         private val TAG: String by lazy { FormbricksFragment::class.java.simpleName }
         private const val ARG_SHOW_ID = "show_id"
         private const val ARG_PASSTHROUGH = "passthrough"
@@ -456,11 +456,7 @@ internal class FormbricksFragment : BottomSheetDialogFragment() {
          * Shows the survey of [showId], whose props are in [ActiveSurvey]. SDK Core alone decides
          * that one survey shows at a time, so nothing here checks for another.
          */
-        public fun show(
-            childFragmentManager: FragmentManager,
-            showId: String,
-            overlay: SurveyOverlay
-        ) {
+        fun show(childFragmentManager: FragmentManager, showId: String, overlay: SurveyOverlay) {
             val passthrough = overlay == SurveyOverlay.NONE
 
             val fragment = FormbricksFragment().apply {

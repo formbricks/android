@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * apart from what [rendererProps] adds.
  */
 internal class FormbricksViewModel : ViewModel() {
-    public var html: MutableLiveData<String> = MutableLiveData<String>()
+    var html: MutableLiveData<String> = MutableLiveData<String>()
 
     private val htmlTemplate = """
  <!doctype html>
@@ -136,7 +136,7 @@ internal class FormbricksViewModel : ViewModel() {
      * or "dark"); it is part of the page, so a change while the survey is open goes through
      * `evaluateJavascript` instead of loading again, which would lose the respondent's answers.
      */
-    public fun loadHtml(props: JsonObject, appearance: String = "light") {
+    fun loadHtml(props: JsonObject, appearance: String = "light") {
         val json = rendererProps(props, appearance).toString()
         // Base64-encode the payload before embedding it in the HTML. Base64 output is
         // limited to [A-Za-z0-9+/=], so survey content can no longer contain characters
@@ -150,14 +150,14 @@ internal class FormbricksViewModel : ViewModel() {
         html.postValue(htmlString)
     }
 
-    public companion object {
+    companion object {
         /**
          * SDK Core's props plus what this shell adds (a shell may add fields, never change one,
          * except `appearance`): the renderer takes only `light` or `dark`, so `system` is resolved
          * here against the app's theme. `isWebEnvironment` and `environmentId` keep the renderer
          * an older self-hosted server serves working.
          */
-        public fun rendererProps(props: JsonObject, appearance: String): JsonObject {
+        fun rendererProps(props: JsonObject, appearance: String): JsonObject {
             val result = props.toMutableMap()
             result["appearance"] = JsonPrimitive(appearance)
             result["isWebEnvironment"] = JsonPrimitive(false)

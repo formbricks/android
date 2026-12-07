@@ -26,8 +26,8 @@ internal data class CardRect(
  * animates out, or before the first paint.
  */
 internal data class CardRectData(@SerializedName("rect") val rect: CardRect?) {
-    public companion object {
-        public fun from(string: String): CardRectData = try {
+    companion object {
+        fun from(string: String): CardRectData = try {
             Gson().fromJson(string, CardRectData::class.java)
         } catch (e: Exception) {
             throw IllegalArgumentException("Invalid JSON format: ${e.message}", e)

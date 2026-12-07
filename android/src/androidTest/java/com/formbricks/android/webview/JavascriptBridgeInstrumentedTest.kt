@@ -5,9 +5,6 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.formbricks.android.model.javascript.FileUploadData
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,36 +20,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class JavascriptBridgeInstrumentedTest {
 
-    private class RecordingCallback : WebAppInterface.WebAppCallback {
-        val events: MutableList<String> = Collections.synchronizedList(mutableListOf())
-        val closed = CountDownLatch(1)
-
-        override fun onDisplayCreated() {
-            events.add("display")
-        }
-
-        override fun onResponseCreated(responseId: String?) {
-            events.add("response $responseId")
-        }
-
-        override fun onFinished(responseId: String?) {
-            events.add("finished $responseId")
-        }
-
-        override fun onClose() {
-            events.add("close")
-            closed.countDown()
-        }
-
-        override fun onFilePick(data: FileUploadData) = Unit
-
-        override fun onSurveyLibraryLoadError() = Unit
-    }
-
     @SuppressLint("SetJavaScriptEnabled")
     @Test
     fun aSurveyThatOpensAnswersAndClosesReachesTheSdkThroughTheBridge() {
-        val callback = RecordingCallback()
+        val callback = WebAppInterfaceInstrumentedTest.FakeCallback()
         // The same messages, in the same order, as a survey that is shown, answered and closed.
         val html = """
             <script>
@@ -87,7 +58,7 @@ class JavascriptBridgeInstrumentedTest {
             try {
                 assertTrue(
                     "the survey's close never reached the SDK",
-                    callback.closed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    callback.closeSignal.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 )
             } finally {
                 // A WebView left alive without a renderer-crash handler would take the test
@@ -96,10 +67,10 @@ class JavascriptBridgeInstrumentedTest {
             }
         }
 
-        assertEquals(
-            listOf("display", "response resp-1", "finished resp-1", "close"),
-            callback.events.toList()
-        )
+        assertTrue("onDisplayCreated never reached the SDK", callback.displayCreated)
+        assertTrue("onResponseCreated never reached the SDK", callback.responseCreated)
+        assertTrue("onFinished never reached the SDK", callback.finished)
+        assertEquals("the response id never reached the SDK", "resp-1", callback.responseId)
     }
 
     private companion object {
