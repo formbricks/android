@@ -141,7 +141,9 @@ internal class PuppetSdkCoreEngine(
     private val hangsConnecting: Boolean = false,
     private val connectDelayMs: Long = 0,
     private val readyDelayMs: Long = 0,
-    private val needsSetup: Boolean = false
+    private val needsSetup: Boolean = false,
+    /** Commands it takes and never answers, as an engine that dies with them in flight. */
+    private val unanswered: Set<String> = emptySet()
 ) : SdkCoreEngine {
     override val name: String = "Puppet"
 
@@ -202,6 +204,7 @@ internal class PuppetSdkCoreEngine(
 
             "command" -> {
                 if (message.string("name") == "setup") isSetUp = true
+                if (message.string("name") in unanswered) return
                 val notSetUp = needsSetup && !isSetUp
                 val code = if (notSetUp) {
                     "fail:${SdkCoreCommandResult.NOT_SETUP}"

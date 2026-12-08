@@ -182,7 +182,8 @@ jobs:
       # the sonarqube job reads, with the JVM unit tests' coverage from the step above.
       # API 37.0: the built-in WebView on older images (133 on API 36) lacks the JavaScriptSandbox
       # features SDK Core needs, so every sandbox test would be skipped. The log prints the WebView
-      # version. The e2e golden journey still runs on API 33.
+      # version. requireSandbox=true fails those tests, instead of skipping them, if the sandbox
+      # stops working on this image. The e2e golden journey still runs on API 33.
       - name: Run instrumented tests on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -193,7 +194,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -accel on -no-snapshot
           disable-animations: true
-          script: adb start-server && adb wait-for-device && until adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1$'; do echo "Waiting for boot completion..."; sleep 5; done && adb devices && (adb shell dumpsys webviewupdate | grep -i 'current webview package' || true) && ./gradlew :android:jacocoAndroidTestReport && (adb emu kill || true) && sleep 5
+          script: adb start-server && adb wait-for-device && until adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1$'; do echo "Waiting for boot completion..."; sleep 5; done && adb devices && (adb shell dumpsys webviewupdate | grep -i 'current webview package' || true) && ./gradlew :android:jacocoAndroidTestReport -Pandroid.testInstrumentationRunnerArguments.requireSandbox=true && (adb emu kill || true) && sleep 5
 
       - name: Upload test results and coverage
         if: ${{ !cancelled() }}

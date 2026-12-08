@@ -22,14 +22,23 @@ enum class EngineUnderTest(val engineName: String) {
 
     /** Skips the test where this phone cannot run the engine (the sandbox needs a recent WebView). */
     fun assumeAvailable(context: Context) {
-        if (this ==
-            SANDBOX
-        ) {
-            assumeTrue("JavaScriptSandbox is not usable here", sandboxUsable(context))
-        }
+        if (this == SANDBOX) assumeSandboxUsable(context)
     }
 
     companion object {
+        /**
+         * Skips the test where the sandbox can't run. CI passes `requireSandbox=true`, so there a
+         * missing sandbox fails the run instead of skipping every sandbox test with the job green.
+         */
+        internal fun assumeSandboxUsable(context: Context) {
+            val usable = sandboxUsable(context)
+            if (InstrumentationRegistry.getArguments().getString("requireSandbox") == "true") {
+                assertTrue("JavaScriptSandbox is not usable here, and this run requires it", usable)
+            } else {
+                assumeTrue("JavaScriptSandbox is not usable here", usable)
+            }
+        }
+
         internal fun sandboxUsable(context: Context): Boolean {
             if (!SandboxSdkCoreEngine.mayBeSupported()) return false
             var usable = false

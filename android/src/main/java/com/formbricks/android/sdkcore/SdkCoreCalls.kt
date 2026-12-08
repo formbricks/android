@@ -60,6 +60,10 @@ internal class SdkCoreCalls(private val warn: (String) -> Unit) {
         return calls
     }
 
+    /** Whether a [name] call waits here or was sent and not yet answered. */
+    fun hasUnanswered(name: String): Boolean =
+        waiting.any { it.name == name } || inFlight.values.any { it.name == name }
+
     fun sent(call: SdkCoreCall) {
         inFlight[call.id] = call
     }

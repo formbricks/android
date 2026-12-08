@@ -267,6 +267,50 @@ class SdkCoreShellTest {
     }
 
     @Test
+    fun aLogoutTheDeadEngineNeverAnsweredIsSentAgainAfterSetup() {
+        val first = PuppetSdkCoreEngine(unanswered = setOf("logout"))
+        nextEngine = { if (engines.isEmpty()) first else PuppetSdkCoreEngine() }
+        val shell = startedShell()
+        val setupArgs = buildJsonObject { put("appUrl", APP_URL) }
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("setup", setupArgs))
+        shell.call("logout")
+        waitUntil("the logout reached the engine") {
+            first.received.any { it.string("name") == "logout" }
+        }
+
+        first.listener?.onFailure("the WebView renderer crashed")
+
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("track"))
+        val restarted = engine().received.filter { it.string("type") == "command" }
+        assertEquals(listOf("setup", "logout", "track"), restarted.map { it.string("name") })
+    }
+
+    @Test
+    fun aLogoutWhileBrokenRemovesTheSavedState() {
+        storage.save("{\"user\":\"user-1\"}")
+        source = null
+        val shell = makeShell()
+        shell.start(APP_URL, loggingEnabled = false)
+        assertEquals(SdkCoreShell.State.BROKEN, shell.settled())
+
+        assertEquals(SdkCoreCommandResult.Ok, shell.callAndWait("logout"))
+        assertNull(storage.read())
+        assertTrue(shell.callAndWait("track").isNotSetup())
+    }
+
+    @Test
+    fun aLogoutWaitingWhenTheCopyBreaksRemovesTheSavedState() {
+        storage.save("{\"user\":\"user-1\"}")
+        nextEngine = { PuppetSdkCoreEngine(readyProtocol = null) }
+        val shell = makeShell(readyTimeoutMs = 200)
+        shell.start(APP_URL, loggingEnabled = false)
+
+        assertTrue(shell.callAndWait("logout", timeoutMs = 5_000).isNotSetup())
+        assertEquals(SdkCoreShell.State.BROKEN, shell.settled())
+        assertNull(storage.read())
+    }
+
+    @Test
     fun aSecondDeathBreaksTheCopyWithoutCrashingAndTheNextStartRetries() {
         val shell = startedShell()
         engine().listener?.onFailure("the WebView renderer crashed")

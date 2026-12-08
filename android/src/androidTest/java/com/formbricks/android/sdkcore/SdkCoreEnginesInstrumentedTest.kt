@@ -5,7 +5,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -71,7 +70,7 @@ class SdkCoreEnginesInstrumentedTest {
 
     @Test
     fun whereTheSandboxWorksItRuns() {
-        assumeTrue(EngineUnderTest.sandboxUsable(targetContext))
+        EngineUnderTest.assumeSandboxUsable(targetContext)
         assertEquals(SandboxSdkCoreEngine.NAME, run(SdkCoreEngines.create(targetContext)))
     }
 

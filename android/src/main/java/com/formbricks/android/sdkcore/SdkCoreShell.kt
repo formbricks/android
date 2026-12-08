@@ -158,12 +158,17 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
             nextCallId += 1
             val call = SdkCoreCall("call-$nextCallId", name, args, completion)
             when (state) {
-                State.BROKEN -> call.finish(
-                    SdkCoreCommandResult.Failure(
-                        SdkCoreCommandResult.NOT_SETUP,
-                        "SDK Core didn't load"
+                State.BROKEN -> if (name == "logout") {
+                    forgetSavedState()
+                    call.finish(SdkCoreCommandResult.Ok)
+                } else {
+                    call.finish(
+                        SdkCoreCommandResult.Failure(
+                            SdkCoreCommandResult.NOT_SETUP,
+                            "SDK Core didn't load"
+                        )
                     )
-                )
+                }
 
                 State.READY -> send(call)
 
@@ -380,20 +385,26 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         mayRestart = false
         dependencies.log(SdkCoreLogLevel.ERROR, "$failure. SDK Core starts again.")
         tearDownEngine(sendStop = false)
+        val resendLogout = calls.hasUnanswered("logout")
         calls.failAll(SdkCoreCommandResult.NOT_SETUP, failure)
-        replayOnReady = replayCalls()
+        replayOnReady = replayCalls(resendLogout)
         state = State.LOADING
         runCopy(running)
     }
 
-    /** `setup` first: SDK Core refuses everything else as `not_setup` until it has run. */
-    private fun replayCalls(): List<SdkCoreCall> {
-        val setupArgs = lastSetupArgs ?: return emptyList()
+    /**
+     * `setup` first: SDK Core refuses everything else as `not_setup` until it has run. A `logout` the
+     * dead engine never answered goes last, so the user is still logged out from the saved data.
+     */
+    private fun replayCalls(resendLogout: Boolean): List<SdkCoreCall> {
+        val replay = mutableListOf<SdkCoreCall>()
+        val setupArgs = lastSetupArgs
         val appearance = lastAppearance
-        val replay = mutableListOf(replayCall("setup", setupArgs))
-        if (appearance != null) {
+        if (setupArgs != null) replay += replayCall("setup", setupArgs)
+        if (setupArgs != null && appearance != null) {
             replay += replayCall("setAppearance", buildJsonObject { put("appearance", appearance) })
         }
+        if (resendLogout) replay += replayCall("logout", JsonObject(emptyMap()))
         return replay
     }
 
@@ -406,7 +417,17 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         dependencies.log(SdkCoreLogLevel.ERROR, "$reason. Surveys stay off until the next setup.")
         tearDownEngine(sendStop = false)
         state = State.BROKEN
+        if (calls.hasUnanswered("logout")) forgetSavedState()
         calls.failAll(SdkCoreCommandResult.NOT_SETUP, reason)
+    }
+
+    /**
+     * A `logout` with no SDK Core to run it. 2.3 cleared the user at once; the saved string is
+     * SDK Core's and the shell can't take the user out of it alone, so all of it goes, and the next
+     * setup fetches the workspace again. Otherwise the next start would bring the user back.
+     */
+    private fun forgetSavedState() {
+        dependencies.storage.remove()
     }
 
     private fun tearDownEngine(sendStop: Boolean) {
