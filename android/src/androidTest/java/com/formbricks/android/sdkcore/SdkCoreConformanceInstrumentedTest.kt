@@ -86,13 +86,20 @@ class SdkCoreConformanceInstrumentedTest(private val engine: EngineUnderTest) {
         storage.clear()
         removed.first.callAndWait("track", code("conformance:arm:queue"), RUN_TIMEOUT_MS)
 
-        // 5. restart, then 105 calls right away, before `ready`.
+        // 5. restart, then a setup and 105 calls right away, before `ready`. The setup is kept.
         val queue = start(source)
+        queue.first.call(
+            "setup",
+            buildJsonObject {
+                put("appUrl", APP_URL)
+                put("workspaceId", "conformance-workspace")
+            }
+        )
         for (call in 1..105) queue.first.call("track", code("conformance:queue:$call"))
         waitForRun("queue", queue.second)
         assertEquals(
             "The shell warns once per dropped call",
-            5,
+            6,
             queue.second.messages(SdkCoreLogLevel.WARN).count { it.startsWith("Dropped \"track\"") }
         )
     }
