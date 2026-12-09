@@ -33,6 +33,11 @@ internal data class SdkCoreSource(
  * `{version, sha256}` it was published with in `mobile-build.json` next to it. The Loader
  * ([SdkCoreLoader]) falls back to it whenever no downloaded copy can run. The folder is namespaced
  * because a library's assets merge into the app's.
+ *
+ * Support window: it exists for servers before 6.3, which serve no SDK Core to download. It also
+ * covers a first start without network and a downloaded copy that fails. Refresh it at SDK releases,
+ * not after every SDK Core change. Planned removal: Formbricks 7.0, when servers before 6.3 are no
+ * longer supported.
  */
 internal object BundledSdkCore {
     const val FOLDER: String = "formbricks/sdk-core"
