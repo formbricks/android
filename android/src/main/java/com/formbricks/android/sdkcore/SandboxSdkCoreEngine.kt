@@ -12,6 +12,7 @@ import androidx.javascriptengine.SandboxDeadException
 import androidx.javascriptengine.TerminationInfo
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
+import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -117,24 +118,26 @@ internal class SandboxSdkCoreEngine(private val context: Context) : SdkCoreEngin
         val evaluation = created.evaluateJavaScriptAsync(
             SdkCoreBootstrap.sandboxScript(code, PORT_NAME)
         )
-        evaluation.addListener({
-            try {
-                val result = evaluation.get()
-                if (result == SdkCoreBootstrap.SANDBOX_COMPLETION) {
-                    started()
-                } else {
-                    fail("SDK Core did not start in the sandbox: $result")
-                }
-            } catch (e: ExecutionException) {
-                // fail() shuts [thread] down, so the termination callback that would forget the
-                // dead sandbox may never run.
-                if (e.cause is SandboxDeadException) SdkCoreSandbox.forget(sandbox)
-                fail(e.cause?.message ?: e.message ?: "the start script failed")
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                fail("the start script was interrupted")
+        evaluation.addListener({ onStartScriptDone(sandbox, evaluation) }, callbacks)
+    }
+
+    private fun onStartScriptDone(sandbox: JavaScriptSandbox, evaluation: Future<String>) {
+        try {
+            val result = evaluation.get()
+            if (result == SdkCoreBootstrap.SANDBOX_COMPLETION) {
+                started()
+            } else {
+                fail("SDK Core did not start in the sandbox: $result")
             }
-        }, callbacks)
+        } catch (e: ExecutionException) {
+            // fail() shuts [thread] down, so the termination callback that would forget the
+            // dead sandbox may never run.
+            if (e.cause is SandboxDeadException) SdkCoreSandbox.forget(sandbox)
+            fail(e.cause?.message ?: e.message ?: "the start script failed")
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            fail("the start script was interrupted")
+        }
     }
 
     private fun started() {
