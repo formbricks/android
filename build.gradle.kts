@@ -82,6 +82,15 @@ val moduleFloors = mapOf(
     "com.google.guava:guava" to libs.versions.guava.get()
 )
 
+// guava publishes every version twice, as -jre and -android. A floor keeps the build asked for:
+// raising the SDK's -android guava to -jre would put Java 8+ APIs into Android apps.
+fun flavoured(floor: String, requested: String?): String =
+    if (floor.endsWith("-jre") && requested?.endsWith("-android") == true) {
+        floor.removeSuffix("-jre") + "-android"
+    } else {
+        floor
+    }
+
 fun isBelowFloor(current: String?, floor: String): Boolean {
     if (current.isNullOrBlank()) return true
     fun numericParts(v: String) = v.split('.', '-', '_').mapNotNull(String::toIntOrNull)
@@ -103,6 +112,7 @@ subprojects {
             if (requested.name == "jackson-annotations") return@eachDependency
 
             val floor = moduleFloors["${requested.group}:${requested.name}"]
+                ?.let { flavoured(it, requested.version) }
                 ?: securityFloors[requested.group]
                 ?: return@eachDependency
             if (isBelowFloor(requested.version, floor)) {

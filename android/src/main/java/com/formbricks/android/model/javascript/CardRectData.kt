@@ -14,7 +14,7 @@ import com.google.gson.annotations.SerializedName
  * Values are CSS pixels relative to the viewport, so they must be scaled by the WebView's display
  * density before being compared against Android touch coordinates, which are in physical pixels.
  */
-public data class CardRect(
+internal data class CardRect(
     @SerializedName("x") val x: Float,
     @SerializedName("y") val y: Float,
     @SerializedName("width") val width: Float,
@@ -25,9 +25,9 @@ public data class CardRect(
  * `onCardRectChange` payload. [rect] is absent or null when no card is on screen — while it
  * animates out, or before the first paint.
  */
-public data class CardRectData(@SerializedName("rect") val rect: CardRect?) {
-    public companion object {
-        public fun from(string: String): CardRectData = try {
+internal data class CardRectData(@SerializedName("rect") val rect: CardRect?) {
+    companion object {
+        fun from(string: String): CardRectData = try {
             Gson().fromJson(string, CardRectData::class.java)
         } catch (e: Exception) {
             throw IllegalArgumentException("Invalid JSON format: ${e.message}", e)

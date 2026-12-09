@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.formbricks.android.model.javascript.CardRect
 import com.formbricks.android.model.javascript.EventType
 import com.formbricks.android.model.javascript.FileUploadData
+import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -18,10 +19,14 @@ class WebAppInterfaceInstrumentedTest {
     private lateinit var callback: FakeCallback
     private lateinit var webAppInterface: WebAppInterface
 
-    class FakeCallback : WebAppInterface.WebAppCallback {
+    internal class FakeCallback : WebAppInterface.WebAppCallback {
         var closed = false
+
+        /** Counts down on [onClose], for tests where the messages arrive on another thread. */
+        val closeSignal = CountDownLatch(1)
         var displayCreated = false
         var responseCreated = false
+        var responseId: String? = null
         var finished = false
         var filePick: FileUploadData? = null
         var surveyLibraryLoadError = false
@@ -33,14 +38,16 @@ class WebAppInterfaceInstrumentedTest {
         }
         override fun onClose() {
             closed = true
+            closeSignal.countDown()
         }
         override fun onDisplayCreated() {
             displayCreated = true
         }
-        override fun onResponseCreated() {
+        override fun onResponseCreated(responseId: String?) {
             responseCreated = true
+            this.responseId = responseId
         }
-        override fun onFinished() {
+        override fun onFinished(responseId: String?) {
             finished = true
         }
         override fun onFilePick(data: FileUploadData) {
@@ -93,6 +100,13 @@ class WebAppInterfaceInstrumentedTest {
         val json = "{\"event\":\"onResponseCreated\"}"
         webAppInterface.message(json)
         assertTrue(callback.responseCreated)
+        assertNull("an older renderer sends no response id", callback.responseId)
+    }
+
+    @Test
+    fun testMessage_onResponseCreatedCarriesTheResponseId() {
+        webAppInterface.message("{\"event\":\"onResponseCreated\",\"responseId\":\"resp-1\"}")
+        assertEquals("resp-1", callback.responseId)
     }
 
     @Test

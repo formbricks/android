@@ -3,51 +3,52 @@ package com.formbricks.android
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Handler
-import android.os.Looper
 import androidx.annotation.Keep
 import androidx.fragment.app.FragmentManager
-import com.formbricks.android.api.FormbricksApi
+import com.formbricks.android.extensions.dateString
 import com.formbricks.android.helper.Appearance
 import com.formbricks.android.helper.FormbricksAppearance
 import com.formbricks.android.helper.FormbricksConfig
 import com.formbricks.android.logger.Logger
-import com.formbricks.android.manager.EmbeddedDataManager
-import com.formbricks.android.manager.SurveyManager
-import com.formbricks.android.manager.UserManager
 import com.formbricks.android.model.embeddeddata.EmbeddedDataValue
 import com.formbricks.android.model.error.SDKError
 import com.formbricks.android.model.user.AttributeValue
-import com.formbricks.android.webview.FormbricksFragment
+import com.formbricks.android.sdkcore.BundledSdkCore
+import com.formbricks.android.sdkcore.OkHttpSdkCoreTransport
+import com.formbricks.android.sdkcore.OldSdkMigration
+import com.formbricks.android.sdkcore.SdkCoreCommandResult
+import com.formbricks.android.sdkcore.SdkCoreCopyStore
+import com.formbricks.android.sdkcore.SdkCoreEngines
+import com.formbricks.android.sdkcore.SdkCoreErrorMapping
+import com.formbricks.android.sdkcore.SdkCoreLoader
+import com.formbricks.android.sdkcore.SdkCoreLogLevel
+import com.formbricks.android.sdkcore.SdkCoreShell
+import com.formbricks.android.sdkcore.SharedPreferencesSdkCoreStorage
+import com.formbricks.android.webview.FragmentSurveyPresenter
 import java.lang.RuntimeException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @Keep
-// The SDK's public API: every entry point a host app calls is a function on this object.
+// The SDK's public API. Every method hands its call to SDK Core (SdkCoreShell), which decides which
+// survey shows; this object only converts native types, keeps the FragmentManager and logs SDK
+// Core's errors as the existing error types.
 @Suppress("TooManyFunctions")
 public object Formbricks {
     internal lateinit var applicationContext: Context
 
-    internal lateinit var workspaceId: String
     internal lateinit var appUrl: String
-    internal var language: String = "default"
     internal var loggingEnabled: Boolean = true
     private var fragmentManager: FragmentManager? = null
     internal var isInitialized = false
-
-    /** Backward-compatible alias for [workspaceId]. */
-    @Deprecated(
-        message = "Use workspaceId instead. environmentId will be removed in a future version.",
-        replaceWith = ReplaceWith("workspaceId")
-    )
-    internal var environmentId: String
-        get() = workspaceId
-        set(value) {
-            workspaceId = value
-        }
 
     /**
      * Initializes the Formbricks SDK with the given [Context] config [FormbricksConfig].
@@ -74,7 +75,8 @@ public object Formbricks {
         // renders, so it is applied ahead of everything else, even on a repeat setup.
         config.appearance?.let { Appearance.set(it) }
 
-        if (isInitialized && !forceRefresh) {
+        // A copy of SDK Core that failed to start is retried by the next setup, forced or not.
+        if (isInitialized && !forceRefresh && shell.currentState != SdkCoreShell.State.BROKEN) {
             val error = SDKError.sdkIsAlreadyInitialized
             Logger.e(error)
             return
@@ -91,10 +93,9 @@ public object Formbricks {
             return
         }
 
-        applicationContext = context
+        applicationContext = context.applicationContext
 
         appUrl = config.appUrl
-        workspaceId = config.workspaceId
         loggingEnabled = config.loggingEnabled
         fragmentManager = config.fragmentManager
 
@@ -104,17 +105,18 @@ public object Formbricks {
             )
         }
 
-        config.userId?.let { UserManager.set(it) }
-        config.attributes?.let { UserManager.setAttributes(it) }
-        config.attributes?.get("language")?.stringValue?.let {
-            UserManager.setLanguage(it)
-            language = it
-        }
-
-        FormbricksApi.initialize()
-        SurveyManager.migrateLegacyCacheIfNeeded()
-        SurveyManager.refreshWorkspaceIfNeeded(force = forceRefresh)
-        UserManager.syncUserStateIfNeeded()
+        shell.start(appUrl, loggingEnabled)
+        send(
+            "setup",
+            buildJsonObject {
+                put("appUrl", config.appUrl)
+                put("workspaceId", config.workspaceId)
+                if (forceRefresh) put("force", true)
+                config.appearance?.let { put("appearance", it.value) }
+            }
+        )
+        config.userId?.let { send("setUserId", buildJsonObject { put("userId", it) }) }
+        config.attributes?.takeIf { it.isNotEmpty() }?.let { sendAttributes(it) }
 
         isInitialized = true
     }
@@ -134,31 +136,10 @@ public object Formbricks {
      *
      */
     public fun setUserId(userId: String) {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
-
-        // If the same userId is already set, no-op
-        val existing = UserManager.userId
-        if (existing != null && existing == userId) {
-            Logger.d("UserId is already set to the same value, skipping")
-            return
-        }
-
-        // If a different userId is set, clean up the previous user state first
-        if (existing != null && existing.isNotEmpty()) {
-            Logger.d("Different userId is being set, cleaning up previous user state")
-            UserManager.logout()
-            // An identity switch: the ambient Embedded Data bag may carry the previous user's
-            // context, which must not ride onto the next user's responses on a shared device.
-            // First-time identification keeps the bag - a host legitimately pushes context before
-            // it knows who the user is.
-            EmbeddedDataManager.clear()
-        }
-
-        UserManager.set(userId)
+        if (!requireInitialized()) return
+        // SDK Core skips the same id, and logs out first (Embedded Data included) for a different
+        // one, so the previous user's context never rides onto the next user's responses.
+        send("setUserId", buildJsonObject { put("userId", userId) })
     }
 
     /**
@@ -171,12 +152,7 @@ public object Formbricks {
      *
      */
     public fun setAttribute(attribute: String, key: String) {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
-        UserManager.addAttribute(AttributeValue.string(attribute), key)
+        setAttributes(mapOf(key to AttributeValue.string(attribute)))
     }
 
     /**
@@ -189,12 +165,7 @@ public object Formbricks {
      *
      */
     public fun setAttribute(attribute: Double, key: String) {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
-        UserManager.addAttribute(AttributeValue.number(attribute), key)
+        setAttributes(mapOf(key to AttributeValue.number(attribute)))
     }
 
     /**
@@ -222,15 +193,10 @@ public object Formbricks {
      *
      */
     public fun setAttribute(attribute: Date, key: String) {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
         val iso8601Format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
-        UserManager.addAttribute(AttributeValue.string(iso8601Format.format(attribute)), key)
+        setAttributes(mapOf(key to AttributeValue.string(iso8601Format.format(attribute))))
     }
 
     /**
@@ -256,12 +222,8 @@ public object Formbricks {
      *
      */
     public fun setAttributes(attributes: Map<String, AttributeValue>) {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
-        UserManager.setAttributes(attributes)
+        if (!requireInitialized()) return
+        sendAttributes(attributes)
     }
 
     /**
@@ -274,13 +236,8 @@ public object Formbricks {
      *
      */
     public fun setLanguage(language: String) {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
-        Formbricks.language = language
-        UserManager.setLanguage(language)
+        if (!requireInitialized()) return
+        send("setLanguage", buildJsonObject { put("language", language) })
     }
 
     /**
@@ -296,6 +253,7 @@ public object Formbricks {
      */
     public fun setAppearance(appearance: FormbricksAppearance) {
         Appearance.set(appearance)
+        sendAppearance()
     }
 
     /**
@@ -304,6 +262,7 @@ public object Formbricks {
      */
     public fun setAppearance(appearance: String) {
         Appearance.set(appearance)
+        sendAppearance()
     }
 
     /**
@@ -317,11 +276,7 @@ public object Formbricks {
      *
      */
     public fun track(action: String) {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
+        if (!requireInitialized()) return
 
         if (!isInternetAvailable()) {
             val error = SDKError.connectionIsNotAvailable
@@ -329,7 +284,7 @@ public object Formbricks {
             return
         }
 
-        SurveyManager.track(action)
+        send("track", buildJsonObject { put("code", action) })
     }
 
     /**
@@ -342,16 +297,9 @@ public object Formbricks {
      *
      */
     public fun logout() {
-        if (!isInitialized) {
-            val error = SDKError.sdkIsNotInitialized
-            Logger.e(error)
-            return
-        }
-
-        UserManager.logout()
-        // Same identity-switch rule as setUserId: logout must not let the previous user's ambient
-        // context leak onto whoever uses the app next.
-        EmbeddedDataManager.clear()
+        if (!requireInitialized()) return
+        // SDK Core clears Embedded Data with the user, so the next user never gets the last one's.
+        send("logout")
     }
 
     /**
@@ -378,7 +326,18 @@ public object Formbricks {
      * ```
      */
     public fun setEmbeddedData(data: Map<String, EmbeddedDataValue?>) {
-        EmbeddedDataManager.set(data)
+        val bridged = mutableMapOf<String, JsonElement>()
+        for ((key, value) in data) {
+            val json = embeddedDataJson(value)
+            if (json == null) {
+                // Refused rather than sent: JSON has no NaN or infinity, and one bad value must
+                // cost the field, not the call. Never fatal, always logged.
+                Logger.w("setEmbeddedData: \"$key\" is not a finite number - the key was skipped")
+                continue
+            }
+            bridged[key] = json
+        }
+        send("setEmbeddedData", buildJsonObject { put("data", JsonObject(bridged)) })
     }
 
     /**
@@ -393,7 +352,7 @@ public object Formbricks {
      * ```
      */
     public fun clearEmbeddedData(key: String) {
-        EmbeddedDataManager.remove(key)
+        send("clearEmbeddedData", buildJsonObject { put("key", key) })
     }
 
     /**
@@ -404,7 +363,7 @@ public object Formbricks {
      * ```
      */
     public fun clearEmbeddedData() {
-        EmbeddedDataManager.clear()
+        send("clearEmbeddedData")
     }
 
     /**
@@ -421,51 +380,113 @@ public object Formbricks {
         this.fragmentManager = fragmentManager
     }
 
-    // / Assembles the survey fragment and presents it.
-    // /
-    // / This is called from `SurveyManager`'s display timer, which runs on a
-    // / `java.util.Timer` thread. `DialogFragment.show()` commits a fragment
-    // / transaction, and androidx requires that on the main thread — committing from
-    // / the timer thread crashed the host app. The stored `FragmentManager` can also
-    // / outlive the Activity it came from, in which case committing throws
-    // / `IllegalStateException: FragmentManager has been destroyed`. See
-    // / https://github.com/formbricks/android/issues/43.
-    internal fun showSurvey(id: String) {
-        Handler(Looper.getMainLooper()).post {
-            // Read the manager here rather than at schedule time: the host may have handed us
-            // a newer one via `setFragmentManager` in between, and using the stale reference
-            // would report "destroyed" while a usable manager was available.
-            val manager = fragmentManager
-            if (manager == null) {
-                Logger.e(SDKError.fragmentManagerIsNotSet)
-                return@post
-            }
+    /** One shell for the app's life. A `var` only so tests can run it on a fake SDK Core. */
+    internal var shell: SdkCoreShell = makeLiveShell()
 
-            // The Activity that owned this manager is gone. Showing is impossible, and
-            // the host has to hand us a live one.
-            if (manager.isDestroyed) {
-                Logger.e(SDKError.fragmentManagerIsDestroyed)
-                return@post
-            }
+    /** [transport] is replaceable for tests only. It also fetches the Loader's files. */
+    internal fun makeLiveShell(
+        transport: OkHttpSdkCoreTransport = OkHttpSdkCoreTransport()
+    ): SdkCoreShell {
+        val storage = SharedPreferencesSdkCoreStorage(
+            context = { applicationContext },
+            logError = { Logger.e(it) }
+        )
+        // The 2.3 SDK saved its keys in the same file.
+        val migration = OldSdkMigration(
+            storage = storage,
+            oldPreferences = {
+                applicationContext.getSharedPreferences(
+                    SharedPreferencesSdkCoreStorage.FILE_NAME,
+                    Context.MODE_PRIVATE
+                )
+            },
+            log = ::log
+        )
+        return SdkCoreShell(
+            SdkCoreShell.Dependencies(
+                loader = SdkCoreLoader(
+                    store = SdkCoreCopyStore({ log(SdkCoreLogLevel.WARN, it) }) {
+                        SdkCoreCopyStore.defaultRoot(applicationContext)
+                    },
+                    fetcher = transport,
+                    bundled = { BundledSdkCore.load(applicationContext) },
+                    log = ::log
+                ),
+                makeEngine = { SdkCoreEngines.create(applicationContext) },
+                storage = storage,
+                transport = transport,
+                // Read when a survey shows, so a FragmentManager handed over since is the one used.
+                presenter = FragmentSurveyPresenter(fragmentManager = { fragmentManager }),
+                log = ::log,
+                oldSdkData = migration::handOver,
+                clearOldSdkUser = migration::clearOldUserKeys
+            )
+        )
+    }
 
-            // A commit after onSaveInstanceState throws. Skipping is the right call:
-            // the host is on its way to the background, so there is nothing to show.
-            if (manager.isStateSaved) {
-                Logger.d("Skipping survey $id: the host has already saved its state.")
-                return@post
-            }
+    /** SDK Core's log lines and the shell's own, all gated by `loggingEnabled` in [Logger]. */
+    internal fun log(level: SdkCoreLogLevel, message: String) {
+        when (level) {
+            SdkCoreLogLevel.ERROR -> Logger.e(message)
+            SdkCoreLogLevel.WARN -> Logger.w(message)
+            SdkCoreLogLevel.INFO -> Logger.i(message)
+            SdkCoreLogLevel.DEBUG -> Logger.d(message)
+        }
+    }
 
-            try {
-                FormbricksFragment.show(manager, surveyId = id)
-            } catch (e: IllegalStateException) {
-                // Backstop for any remaining commit-time race: failing to show a survey
-                // must never take the host app down.
-                Logger.e(RuntimeException("Unable to show survey $id: ${e.message}"))
+    /** Logs the not-set-up error the way every method did before SDK Core. False when not set up. */
+    private fun requireInitialized(): Boolean {
+        if (!isInitialized) Logger.e(SDKError.sdkIsNotInitialized)
+        return isInitialized
+    }
+
+    // SDK Core logs a failed command itself (`Global error: …`), so here it is only a debug line.
+    private fun send(name: String, args: JsonObject = JsonObject(emptyMap())) {
+        shell.call(name, args) { result ->
+            if (result is SdkCoreCommandResult.Failure) {
+                val error = SdkCoreErrorMapping.error(result.code, result.message)
+                Logger.d("$name failed: ${error.message} (${result.message})")
             }
         }
     }
 
-    // / Checks if the phone has active network connection
+    /** SDK Core's `setAttributes` takes strings and numbers; a number JSON cannot carry is skipped. */
+    private fun sendAttributes(attributes: Map<String, AttributeValue>) {
+        val bridged = mutableMapOf<String, JsonElement>()
+        for ((key, value) in attributes) {
+            when (value) {
+                is AttributeValue.StringValue -> bridged[key] = JsonPrimitive(value.value)
+
+                is AttributeValue.NumberValue -> if (value.value.isFinite()) {
+                    bridged[key] = JsonPrimitive(value.value)
+                } else {
+                    Logger.w("setAttributes: \"$key\" is not a finite number - the key was skipped")
+                }
+            }
+        }
+        send("setAttributes", buildJsonObject { put("attributes", JsonObject(bridged)) })
+    }
+
+    /** What [Appearance] holds now; SDK Core passes it on with the next survey it shows. */
+    private fun sendAppearance() {
+        send("setAppearance", buildJsonObject { put("appearance", Appearance.current.value) })
+    }
+
+    /** An Embedded Data value as JSON: null removes the key, dates are ISO 8601. Null for NaN or infinity. */
+    private fun embeddedDataJson(value: EmbeddedDataValue?): JsonElement? = when (value) {
+        null -> JsonNull
+
+        is EmbeddedDataValue.StringValue -> JsonPrimitive(value.value)
+
+        is EmbeddedDataValue.NumberValue -> value.value.takeIf {
+            it.isFinite()
+        }?.let(::JsonPrimitive)
+
+        is EmbeddedDataValue.BooleanValue -> JsonPrimitive(value.value)
+
+        is EmbeddedDataValue.DateValue -> JsonPrimitive(value.value.dateString())
+    }
+
     private fun isInternetAvailable(): Boolean {
         val connectivityManager = applicationContext.getSystemService(
             Context.CONNECTIVITY_SERVICE

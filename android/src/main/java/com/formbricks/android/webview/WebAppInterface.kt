@@ -10,38 +10,21 @@ import com.formbricks.android.model.javascript.JsMessageData
 import com.google.gson.JsonParseException
 import java.lang.RuntimeException
 
-public class WebAppInterface(private val callback: WebAppCallback?) {
+internal class WebAppInterface(private val callback: WebAppCallback?) {
 
-    public interface WebAppCallback {
-        public fun onClose()
-        public fun onDisplayCreated()
-        public fun onResponseCreated()
+    interface WebAppCallback {
+        fun onClose()
+        fun onDisplayCreated()
 
-        /**
-         * Defaulted rather than abstract: [WebAppCallback] is public, so adding an abstract
-         * member would stop any existing implementor from compiling. Only the SDK implements
-         * this today, but that would make an additive change a breaking one.
-         */
-        public fun onFinished() {
-            // Intentionally empty. The default exists so implementors that predate this
-            // callback keep compiling; FormbricksFragment overrides it to do the real work.
-        }
-        public fun onFilePick(data: FileUploadData)
-        public fun onSurveyLibraryLoadError()
+        /** [responseId] is the server's id; renderers before Formbricks 6.3 send none. */
+        fun onResponseCreated(responseId: String?)
+        fun onFinished(responseId: String?)
+        fun onFilePick(data: FileUploadData)
+        fun onSurveyLibraryLoadError()
 
-        /**
-         * The survey card moved, resized, or left the screen ([rect] null).
-         *
-         * Defaulted for the same reason as [onFinished]: [WebAppCallback] is public, so an
-         * abstract member would stop existing implementors compiling.
-         */
-        public fun onCardRectChange(rect: CardRect?) {
-            // Intentionally empty; FormbricksFragment overrides it.
-        }
-
-        public fun onSurveyRendered() {
-            // Intentionally empty; FormbricksFragment overrides it.
-        }
+        /** The survey card moved, resized, or left the screen ([rect] null). */
+        fun onCardRectChange(rect: CardRect?)
+        fun onSurveyRendered()
     }
 
     /**
@@ -58,9 +41,9 @@ public class WebAppInterface(private val callback: WebAppCallback?) {
 
                 EventType.ON_DISPLAY_CREATED -> callback?.onDisplayCreated()
 
-                EventType.ON_RESPONSE_CREATED -> callback?.onResponseCreated()
+                EventType.ON_RESPONSE_CREATED -> callback?.onResponseCreated(jsMessage.responseId)
 
-                EventType.ON_FINISHED -> callback?.onFinished()
+                EventType.ON_FINISHED -> callback?.onFinished(jsMessage.responseId)
 
                 EventType.ON_FILE_PICK -> {
                     callback?.onFilePick(FileUploadData.from(data))
@@ -87,7 +70,7 @@ public class WebAppInterface(private val callback: WebAppCallback?) {
         }
     }
 
-    public companion object {
-        public const val INTERFACE_NAME: String = "FormbricksJavascript"
+    companion object {
+        const val INTERFACE_NAME: String = "FormbricksJavascript"
     }
 }

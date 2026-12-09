@@ -53,7 +53,7 @@ public sealed class AttributeValue {
  * - `StringValue("hello")` serializes as `"hello"`
  * - `NumberValue(42.0)` serializes as `42.0`
  */
-public class AttributeValueAdapter :
+internal class AttributeValueAdapter :
     JsonSerializer<AttributeValue>,
     JsonDeserializer<AttributeValue> {
     override fun serialize(

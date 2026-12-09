@@ -153,7 +153,7 @@ jobs:
 
       - name: Install SDK components
         run: |
-          sdkmanager "platform-tools" "platforms;android-33" "system-images;android-33;google_apis;x86_64"
+          sdkmanager "platform-tools" "platforms;android-33" "system-images;android-37.0;google_apis;x86_64"
           sdkmanager --install "emulator"
 
       - name: Run JVM unit tests
@@ -166,6 +166,10 @@ jobs:
       - name: Test the PR Check Summary script
         run: .github/scripts/pr-check-summary.test.sh
 
+      # Also checks the committed bundled SDK Core against its recorded sha256.
+      - name: Test the bundled SDK Core script
+        run: scripts/tests/update-bundled-sdk-core-test.sh
+
       - name: Test the E2E harness scripts
         run: |
           for t in e2e/*/test/*.sh; do
@@ -175,18 +179,22 @@ jobs:
           done
 
       # jacocoAndroidTestReport runs connectedDebugAndroidTest, then writes the coverage report
-      # the sonarqube job reads.
+      # the sonarqube job reads, with the JVM unit tests' coverage from the step above.
+      # API 37.0: the built-in WebView on older images (133 on API 36) lacks the JavaScriptSandbox
+      # features SDK Core needs, so every sandbox test would be skipped. The log prints the WebView
+      # version. requireSandbox=true fails those tests, instead of skipping them, if the sandbox
+      # stops working on this image. The e2e golden journey still runs on API 33.
       - name: Run instrumented tests on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 33
+          api-level: '37.0'
           target: google_apis
           arch: x86_64
           profile: pixel_6
           force-avd-creation: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -accel on -no-snapshot
           disable-animations: true
-          script: adb start-server && adb wait-for-device && until adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1$'; do echo "Waiting for boot completion..."; sleep 5; done && adb devices && ./gradlew :android:jacocoAndroidTestReport && (adb emu kill || true) && sleep 5
+          script: adb start-server && adb wait-for-device && until adb shell getprop sys.boot_completed 2>/dev/null | grep -q '^1$'; do echo "Waiting for boot completion..."; sleep 5; done && adb devices && (adb shell dumpsys webviewupdate | grep -i 'current webview package' || true) && ./gradlew :android:jacocoAndroidTestReport -Pandroid.testInstrumentationRunnerArguments.requireSandbox=true && (adb emu kill || true) && sleep 5
 
       - name: Upload test results and coverage
         if: ${{ !cancelled() }}
@@ -195,6 +203,7 @@ jobs:
           name: android-test-results
           path: |
             android/build/outputs/androidTest-results/connected
+            android/build/test-results/testDebugUnitTest
             android/build/reports/jacoco/jacocoAndroidTestReport/jacocoAndroidTestReport.xml
           if-no-files-found: ignore
           retention-days: 7
@@ -300,7 +309,7 @@ jobs:
             -Dsonar.projectKey=formbricks_android
             -Dsonar.java.binaries=android/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes
             -Dsonar.sources=android/src/main/java
-            -Dsonar.tests=android/src/androidTest/java
+            -Dsonar.tests=android/src/test/java,android/src/sharedTest/java,android/src/androidTest/java
             -Dsonar.coverage.jacoco.xmlReportPaths=android/build/reports/jacoco/jacocoAndroidTestReport/jacocoAndroidTestReport.xml
             -Dsonar.qualitygate.wait=true
 
@@ -366,7 +375,7 @@ jobs:
       # shellcheck is preinstalled on the runner. actionlint already checks the run: blocks.
       - name: Run shellcheck on the shell scripts
         run: |
-          shellcheck .github/scripts/*.sh scripts/*.sh
+          shellcheck .github/scripts/*.sh scripts/*.sh scripts/tests/*.sh
           find e2e -name '*.sh' -exec shellcheck {} +
 
   pr-check-summary:

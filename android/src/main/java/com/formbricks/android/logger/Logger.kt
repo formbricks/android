@@ -3,22 +3,36 @@ package com.formbricks.android.logger
 import android.util.Log
 import com.formbricks.android.Formbricks
 
-public object Logger {
-    public fun d(message: String) {
+internal object Logger {
+    private const val TAG = "FormbricksSDK"
+
+    fun d(message: String) {
         if (Formbricks.loggingEnabled) {
-            Log.d("FormbricksSDK", message)
+            Log.d(TAG, message)
         }
     }
 
-    public fun e(exception: RuntimeException) {
+    fun i(message: String) {
         if (Formbricks.loggingEnabled) {
-            Log.e("FormbricksSDK", exception.localizedMessage, exception)
+            Log.i(TAG, message)
         }
     }
 
-    public fun w(message: String? = "Warning", exception: RuntimeException? = null) {
+    fun e(exception: RuntimeException) {
         if (Formbricks.loggingEnabled) {
-            Log.w("FormbricksSDK", message, exception)
+            Log.e(TAG, exception.localizedMessage, exception)
+        }
+    }
+
+    fun e(message: String) {
+        if (Formbricks.loggingEnabled) {
+            Log.e(TAG, message)
+        }
+    }
+
+    fun w(message: String? = "Warning", exception: RuntimeException? = null) {
+        if (Formbricks.loggingEnabled) {
+            Log.w(TAG, message, exception)
         }
     }
 }

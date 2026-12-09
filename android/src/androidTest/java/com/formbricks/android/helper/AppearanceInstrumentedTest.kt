@@ -6,14 +6,9 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.formbricks.android.Formbricks
-import com.formbricks.android.model.workspace.CustomCss
-import com.formbricks.android.model.workspace.Settings
-import com.google.gson.Gson
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -146,29 +141,5 @@ class AppearanceInstrumentedTest {
             "window.formbricksSurveys?.setAppearance?.('dark');",
             Appearance.switchScript("dark")
         )
-    }
-
-    @Test
-    fun noCustomCssSendsNoKey() {
-        assertNull(CustomCss.props(null, null))
-        assertNull(CustomCss.props(CustomCss("", null), CustomCss()))
-    }
-
-    @Test
-    fun customCssIsForwardedUntouchedWithEmptyFieldsOmitted() {
-        val props = CustomCss.props(
-            CustomCss(light = ".a{color:red}"),
-            CustomCss(dark = ".b{margin:0}")
-        )!!
-        assertEquals(".a{color:red}", props["workspace"].asJsonObject["light"].asString)
-        assertFalse(props["workspace"].asJsonObject.has("dark"))
-        assertEquals(".b{margin:0}", props["survey"].asJsonObject["dark"].asString)
-    }
-
-    @Test
-    fun settingsDecodeWithAndWithoutCustomCss() {
-        val with = Gson().fromJson("""{"customCss":{"light":".a{}"}}""", Settings::class.java)
-        assertTrue(with.customCss?.light == ".a{}")
-        assertNull(Gson().fromJson("{}", Settings::class.java).customCss)
     }
 }
