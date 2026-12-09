@@ -64,6 +64,10 @@ internal class SdkCoreCalls(private val warn: (String) -> Unit) {
     fun hasUnanswered(name: String): Boolean =
         waiting.any { it.name == name } || inFlight.values.any { it.name == name }
 
+    /** The [names] calls sent and not yet answered, then those waiting, each oldest first. */
+    fun unanswered(names: Set<String>): List<SdkCoreCall> =
+        (inFlight.values + waiting).filter { it.name in names }
+
     fun sent(call: SdkCoreCall) {
         inFlight[call.id] = call
     }

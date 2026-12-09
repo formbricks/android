@@ -17,24 +17,35 @@ internal object SdkCoreStartMessage {
     const val PROTOCOL: Int = 1
     const val PLATFORM: String = "android"
 
+    /** `memory.save`: what SDK Core keeps in memory only, handed back to a restarted copy. */
+    const val FEATURE_MEMORY: String = "memory"
+
     /** The SDK release this build is, from the release tag (`releaseVersion`, see RELEASING.md). */
     const val SDK_VERSION: String = BuildConfig.SDK_VERSION
 
-    /** [oldSdkData] is what the released 2.3 SDK saved, handed over once ([OldSdkMigration]). */
-    fun make(saved: String?, oldSdkData: JsonObject?, loggingEnabled: Boolean): JsonObject =
-        buildJsonObject {
-            put("type", "start")
-            put("protocol", PROTOCOL)
-            // The optional messages this shell understands: none yet.
-            put("features", JsonArray(emptyList()))
-            put("platform", PLATFORM)
-            put("sdkVersion", SDK_VERSION)
-            put("saved", saved?.let(::JsonPrimitive) ?: JsonNull)
-            put("logLevel", coreLogLevel(loggingEnabled))
-            // Only the web and Flutter's debug level turn on SDK Core's debug mode.
-            put("debug", false)
-            if (oldSdkData != null) put("oldSdkData", oldSdkData)
-        }
+    /**
+     * [oldSdkData] is what the released 2.3 SDK saved, handed over once ([OldSdkMigration]).
+     * [memory] is the last `memory.save` of the copy before this one in this app run.
+     */
+    fun make(
+        saved: String?,
+        oldSdkData: JsonObject?,
+        loggingEnabled: Boolean,
+        memory: String? = null
+    ): JsonObject = buildJsonObject {
+        put("type", "start")
+        put("protocol", PROTOCOL)
+        // The optional messages this shell understands.
+        put("features", JsonArray(listOf(JsonPrimitive(FEATURE_MEMORY))))
+        put("platform", PLATFORM)
+        put("sdkVersion", SDK_VERSION)
+        put("saved", saved?.let(::JsonPrimitive) ?: JsonNull)
+        put("logLevel", coreLogLevel(loggingEnabled))
+        // Only the web and Flutter's debug level turn on SDK Core's debug mode.
+        put("debug", false)
+        if (oldSdkData != null) put("oldSdkData", oldSdkData)
+        if (memory != null) put("memory", memory)
+    }
 
     /** Android's one log setting as SDK Core's `logLevel`: on → debug, off → error. */
     fun coreLogLevel(loggingEnabled: Boolean): String = if (loggingEnabled) "debug" else "error"

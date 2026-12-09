@@ -85,6 +85,12 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     private var lastSetupArgs: JsonObject? = null
     private var lastAppearance: JsonElement? = null
 
+    /**
+     * The last `memory.save`: what SDK Core keeps in memory only (the Embedded Data bag), handed to the
+     * next copy this shell starts. Never written to disk.
+     */
+    private var memory: String? = null
+
     /** Sent before the waiting calls once the restarted copy is ready. */
     private var replayOnReady: List<SdkCoreCall> = emptyList()
 
@@ -103,11 +109,12 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         dependencies.log(SdkCoreLogLevel.WARN, it)
     }
 
-    /** Protocol 1. Unknown types are ignored. */
+    /** Protocol 1, plus `memory.save` (feature `memory`). Unknown types are ignored. */
     private val messageHandlers: Map<String, (JsonObject) -> Unit> = mapOf(
         "ready" to ::handleReady,
         "storage.save" to { message -> message.string("value")?.let(dependencies.storage::save) },
         "storage.remove" to { _ -> dependencies.storage.remove() },
+        "memory.save" to { message -> message.string("value")?.let { memory = it } },
         "http.request" to ::answerHttp,
         "command.result" to ::settle,
         "survey.show" to { message -> surveys.show(message, appOrigin) },
@@ -328,7 +335,8 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
                 SdkCoreStartMessage.make(
                     saved = dependencies.storage.read(),
                     oldSdkData = dependencies.oldSdkData(),
-                    loggingEnabled = loggingEnabled
+                    loggingEnabled = loggingEnabled,
+                    memory = memory
                 )
             )
         }
@@ -385,18 +393,20 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         mayRestart = false
         dependencies.log(SdkCoreLogLevel.ERROR, "$failure. SDK Core starts again.")
         tearDownEngine(sendStop = false)
-        val resendLogout = calls.hasUnanswered("logout")
+        val resend = calls.unanswered(RESENT_AFTER_RESTART)
         calls.failAll(SdkCoreCommandResult.NOT_SETUP, failure)
-        replayOnReady = replayCalls(resendLogout)
+        replayOnReady = replayCalls(resend)
         state = State.LOADING
         runCopy(running)
     }
 
     /**
-     * `setup` first: SDK Core refuses everything else as `not_setup` until it has run. A `logout` the
-     * dead engine never answered goes last, so the user is still logged out from the saved data.
+     * `setup` first: SDK Core refuses everything else as `not_setup` until it has run. Then, in order,
+     * the calls the dead engine never answered whose effect lives only in SDK Core's state: a
+     * `logout`, so the user is still logged out from the saved data, and Embedded Data writes. SDK
+     * Core sends `memory.save` before it answers one, so an answered write is in [memory] already.
      */
-    private fun replayCalls(resendLogout: Boolean): List<SdkCoreCall> {
+    private fun replayCalls(resend: List<SdkCoreCall>): List<SdkCoreCall> {
         val replay = mutableListOf<SdkCoreCall>()
         val setupArgs = lastSetupArgs
         val appearance = lastAppearance
@@ -404,7 +414,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         if (setupArgs != null && appearance != null) {
             replay += replayCall("setAppearance", buildJsonObject { put("appearance", appearance) })
         }
-        if (resendLogout) replay += replayCall("logout", JsonObject(emptyMap()))
+        resend.forEach { replay += replayCall(it.name, it.args) }
         return replay
     }
 
@@ -424,10 +434,12 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     /**
      * A `logout` with no SDK Core to run it. 2.3 cleared the user at once; the saved string is
      * SDK Core's and the shell can't take the user out of it alone, so all of it goes, and the next
-     * setup fetches the workspace again. Otherwise the next start would bring the user back.
+     * setup fetches the workspace again. Otherwise the next start would bring the user back. The
+     * Embedded Data held for the next copy goes too, as SDK Core's logout clears it.
      */
     private fun forgetSavedState() {
         dependencies.storage.remove()
+        memory = null
     }
 
     private fun tearDownEngine(sendStop: Boolean) {
@@ -536,6 +548,7 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
     companion object {
         const val READY_TIMEOUT_MS: Long = 10_000
         private const val INVALID_INPUT = "invalid_input"
+        private val RESENT_AFTER_RESTART = setOf("logout", "setEmbeddedData", "clearEmbeddedData")
         private const val APP_URL_CHANGED =
             "The app URL changed. Restart the app to use the new server."
     }

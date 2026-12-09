@@ -82,13 +82,14 @@ class SdkCoreBridgePartsTest {
         )
         assertEquals(JsonPrimitive("start"), start["type"])
         assertEquals(JsonPrimitive(1), start["protocol"])
-        assertEquals(JsonArray(emptyList()), start["features"])
+        assertEquals(JsonArray(listOf(JsonPrimitive("memory"))), start["features"])
         assertEquals(JsonPrimitive("android"), start["platform"])
         // The build hands the tests its `releaseVersion`; the shell must not carry its own.
         val built = checkNotNull(System.getProperty("formbricks.releaseVersion"))
         assertEquals(JsonPrimitive(built), start["sdkVersion"])
         assertEquals(JsonPrimitive(false), start["debug"])
         assertTrue("oldSdkData" !in start)
+        assertTrue("memory" !in start)
     }
 
     @Test
