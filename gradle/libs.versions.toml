@@ -80,6 +80,10 @@ commonsLang3 = "3.21.0"
 # failureaccess and listenablefuture, so this is a per-module floor, not a group one.
 guava = "33.7.2-jre"
 httpclient = "4.5.14"
+# Dependabot #62-#64 (low): logback-core before 1.5.34 allows class instantiation and object injection
+# through its hardened-input-stream modules. Pulled in by the build toolchain only. logback-classic is
+# kept on the same line.
+logback = "1.5.34"
 freemarker = "2.3.35"
 
 [libraries]

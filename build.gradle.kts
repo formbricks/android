@@ -28,6 +28,8 @@ buildscript {
             // AGP 9.4.1 still resolves 2.2.10, which has an unsafe-deserialization flaw in the
             // Kotlin build cache (fixed in 2.4.20-Beta1). It is already 2.4.20 in :android.
             add("classpath", "org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
+            add("classpath", "ch.qos.logback:logback-core:${libs.versions.logback.get()}")
+            add("classpath", "ch.qos.logback:logback-classic:${libs.versions.logback.get()}")
         }
     }
 }
@@ -64,6 +66,7 @@ val securityFloors = mapOf(
     "com.fasterxml.jackson.module" to libs.versions.jackson.get(),
     "org.jsoup" to libs.versions.jsoup.get(),
     "org.freemarker" to libs.versions.freemarker.get(),
+    "ch.qos.logback" to libs.versions.logback.get(),
     // Kotlin 2.4's `kotlinBouncyCastleConfiguration` backs its PGP key and signing check
     // tasks. This build never runs them, but the dependency graph still resolves it.
     "org.bouncycastle" to libs.versions.bouncycastle.get()
