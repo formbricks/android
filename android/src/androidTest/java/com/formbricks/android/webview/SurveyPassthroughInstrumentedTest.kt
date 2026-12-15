@@ -132,6 +132,38 @@ class SurveyPassthroughInstrumentedTest {
     }
 
     @Test
+    fun theWebViewDoesNotMakeRoomForTheKeyboardASecondTime() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val layout = SurveyPassthroughLayout(context)
+        var childInsets: WindowInsetsCompat? = null
+        val child = View(context)
+        ViewCompat.setOnApplyWindowInsetsListener(child) { _, insets ->
+            childInsets = insets
+            insets
+        }
+        layout.addView(child, MATCH_PARENT, MATCH_PARENT)
+        layout.measure(exactly(400), exactly(800))
+        layout.layout(0, 0, 400, 800)
+
+        val navigationBar = Insets.of(0, 0, 0, 48)
+        ViewCompat.dispatchApplyWindowInsets(
+            layout,
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 300))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), navigationBar)
+                .build()
+        )
+
+        assertEquals(300, layout.paddingBottom)
+        // A WebView that still saw the keyboard would shrink its viewport and scroll the card up.
+        assertEquals(Insets.NONE, childInsets!!.getInsets(WindowInsetsCompat.Type.ime()))
+        assertEquals(
+            navigationBar,
+            childInsets!!.getInsets(WindowInsetsCompat.Type.navigationBars())
+        )
+    }
+
+    @Test
     fun keyboardOverlapCoversOnlyTheCoveredPartAndIsNeverNegative() {
         val window = 2400
         assertEquals(0, SurveyPassthroughLayout.keyboardOverlap(window, window, keyboardHeight = 0))
