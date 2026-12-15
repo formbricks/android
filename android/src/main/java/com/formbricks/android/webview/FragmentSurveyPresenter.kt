@@ -32,8 +32,9 @@ internal object ActiveSurvey {
     private var fragment: FormbricksFragment? = null
 
     /**
-     * The show [end] took off the screen. Its page can still report `Finished`: the renderer sends
-     * it once the response is saved, which can be just after the close (see [SdkCoreSurveyShows]).
+     * The show [end] took off the screen. Its page can still report `DisplayCreated`,
+     * `ResponseCreated` or `Finished`: the renderer sends them once the save returns, which can be
+     * just after the close (see [SdkCoreSurveyShows]).
      */
     private var ended: Show? = null
 
@@ -53,13 +54,17 @@ internal object ActiveSurvey {
     }
 
     /**
-     * What the page did, for show [id] only: a late event of an earlier show is dropped, except a
-     * `Finished` of the show that just ended.
+     * What the page did, for show [id] only. Of the show that just ended, only a late
+     * `DisplayCreated`, `ResponseCreated` or `Finished` still goes through; it can't end again.
      */
     fun report(id: String, event: SurveyShowEvent) {
         val onEvent = synchronized(lock) {
             val target = show?.takeIf { it.id == id }
-                ?: ended?.takeIf { it.id == id && event is SurveyShowEvent.Finished }
+                ?: ended?.takeIf {
+                    it.id == id &&
+                        event !is SurveyShowEvent.Closed &&
+                        event !is SurveyShowEvent.Failed
+                }
             target?.onEvent
         } ?: return
         onEvent(event)

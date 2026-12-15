@@ -103,20 +103,18 @@ internal class SdkCoreSurveyShows(
 
             is SurveyShowEvent.Failed -> end(showId, FAILED, event.reason)
 
-            is SurveyShowEvent.DisplayCreated -> if (openShowId == showId) {
-                send(
-                    buildJsonObject {
-                        put("type", "survey.displayCreated")
-                        put("id", showId)
-                    }
-                )
-            }
+            // These three may come just after the close: the renderer sends them once the save
+            // returns. SDK Core still counts them for a show that just ended.
+            is SurveyShowEvent.DisplayCreated -> send(
+                buildJsonObject {
+                    put("type", "survey.displayCreated")
+                    put("id", showId)
+                }
+            )
 
-            is SurveyShowEvent.ResponseCreated -> if (openShowId == showId) {
+            is SurveyShowEvent.ResponseCreated ->
                 send(withResponseId("survey.responseCreated", showId, event.responseId))
-            }
 
-            // May come just after the close, and SDK Core still counts it for a show that just ended.
             is SurveyShowEvent.Finished ->
                 send(withResponseId("survey.finished", showId, event.responseId))
         }

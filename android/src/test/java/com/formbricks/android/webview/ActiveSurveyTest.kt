@@ -29,13 +29,30 @@ class ActiveSurveyTest {
     }
 
     @Test
-    fun anEndedShowReportsNothingButFinished() {
+    fun aDisplayOrResponseThatArrivesAfterTheShowEndedStillReachesTheShell() {
         begin("show-1")
         ActiveSurvey.end()
 
         ActiveSurvey.report("show-1", SurveyShowEvent.DisplayCreated)
         ActiveSurvey.report("show-1", SurveyShowEvent.ResponseCreated("response-1"))
+
+        assertEquals(
+            listOf(
+                "show-1" to SurveyShowEvent.DisplayCreated,
+                "show-1" to SurveyShowEvent.ResponseCreated("response-1")
+            ),
+            events
+        )
+    }
+
+    @Test
+    fun anEndedShowDoesNotEndAgainAndOtherShowsReportNothing() {
+        begin("show-1")
+        ActiveSurvey.end()
+
         ActiveSurvey.report("show-1", SurveyShowEvent.Closed)
+        ActiveSurvey.report("show-1", SurveyShowEvent.Failed("late"))
+        ActiveSurvey.report("show-2", SurveyShowEvent.ResponseCreated("response-2"))
         ActiveSurvey.report("show-2", SurveyShowEvent.Finished("response-2"))
 
         assertEquals(emptyList<Pair<String, SurveyShowEvent>>(), events)
