@@ -22,6 +22,7 @@ import com.formbricks.android.sdkcore.SdkCoreEngines
 import com.formbricks.android.sdkcore.SdkCoreErrorMapping
 import com.formbricks.android.sdkcore.SdkCoreLoader
 import com.formbricks.android.sdkcore.SdkCoreLogLevel
+import com.formbricks.android.sdkcore.SdkCorePreferredLanguages
 import com.formbricks.android.sdkcore.SdkCoreShell
 import com.formbricks.android.sdkcore.SharedPreferencesSdkCoreStorage
 import com.formbricks.android.webview.FragmentSurveyPresenter
@@ -419,7 +420,8 @@ public object Formbricks {
                 presenter = FragmentSurveyPresenter(fragmentManager = { fragmentManager }),
                 log = ::log,
                 oldSdkData = migration::handOver,
-                clearOldSdkUser = migration::clearOldUserKeys
+                clearOldSdkUser = migration::clearOldUserKeys,
+                preferredLanguages = { SdkCorePreferredLanguages.read(applicationContext) }
             )
         )
     }

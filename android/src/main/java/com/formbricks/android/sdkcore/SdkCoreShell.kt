@@ -48,6 +48,8 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
         val oldSdkData: () -> JsonObject? = { null },
         /** Runs when a `logout` passes through: [OldSdkMigration.clearOldUserKeys]. */
         val clearOldSdkUser: () -> Unit = {},
+        /** For `start.preferredLanguages`, read at every start: [SdkCorePreferredLanguages.read]. */
+        val preferredLanguages: () -> List<String> = { emptyList() },
         val readyTimeoutMs: Long = READY_TIMEOUT_MS,
         /** For tests. Messages carry user ids and attributes, so the SDK never logs them. */
         val observeToCore: (String) -> Unit = {}
@@ -336,7 +338,8 @@ internal class SdkCoreShell(private val dependencies: Dependencies) {
                     saved = dependencies.storage.read(),
                     oldSdkData = dependencies.oldSdkData(),
                     loggingEnabled = loggingEnabled,
-                    memory = memory
+                    memory = memory,
+                    preferredLanguages = dependencies.preferredLanguages()
                 )
             )
         }
