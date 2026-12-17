@@ -54,11 +54,11 @@ ktlint = "1.8.0"
 #     plugin (AGP 9 still ships 2.2.10; `kotlin` above is the floor) live here.
 #   - build.gradle.kts (root `subprojects` block, resolutionStrategy) - every module's
 #     configurations, including AGP's Unified Test Platform, Dokka's engine (jackson, jsoup,
-#     freemarker), the Kotlin plugin's signing helpers (Bouncy Castle again) and the Android
+#     freemarker), the Kotlin plugin's signing helpers (Bouncy Castle again), the Android
 #     lint tool (bouncycastle via sdk-common, guava, httpclient via httpmime, commons-lang3 via
-#     commons-compress). It covers all modules on purpose: when it was scoped to :android,
-#     :playground still resolved the lint toolchain unfloored and Dependabot kept those
-#     alerts open.
+#     commons-compress) and ktlint's CLI (logback, in the `ktlint` configuration). It covers
+#     all modules on purpose: when it was scoped to :android, :playground still resolved the
+#     lint toolchain unfloored and Dependabot kept those alerts open.
 #
 # Dependabot reports both, attributing every alert to settings.gradle.kts - check which
 # classpath a version is on before adding a floor.
@@ -81,8 +81,8 @@ commonsLang3 = "3.21.0"
 guava = "33.7.2-jre"
 httpclient = "4.5.14"
 # Dependabot #62-#64 (low): logback-core before 1.5.34 allows class instantiation and object injection
-# through its hardened-input-stream modules. Pulled in by the build toolchain only. logback-classic is
-# kept on the same line.
+# through its hardened-input-stream modules. Pulled in only by ktlint's CLI (the `ktlint` configuration),
+# never by the SDK. logback-classic is kept on the same line.
 logback = "1.5.34"
 freemarker = "2.3.35"
 

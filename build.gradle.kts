@@ -28,8 +28,6 @@ buildscript {
             // AGP 9.4.1 still resolves 2.2.10, which has an unsafe-deserialization flaw in the
             // Kotlin build cache (fixed in 2.4.20-Beta1). It is already 2.4.20 in :android.
             add("classpath", "org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
-            add("classpath", "ch.qos.logback:logback-core:${libs.versions.logback.get()}")
-            add("classpath", "ch.qos.logback:logback-classic:${libs.versions.logback.get()}")
         }
     }
 }
@@ -43,8 +41,9 @@ plugins {
 // Raise known-vulnerable transitive dependencies of the build toolchain to patched versions.
 // None of these is a dependency of the SDK itself - they are pulled in by the Android Gradle
 // Plugin's Unified Test Platform (netty, protobuf), by Dokka's engine (jackson, jsoup, freemarker),
-// by the Kotlin plugin's signing helpers (Bouncy Castle) and by the Android lint tool (httpclient,
-// commons-lang3, guava, Bouncy Castle again), so the published AAR and its POM are unaffected.
+// by the Kotlin plugin's signing helpers (Bouncy Castle), by the Android lint tool (httpclient,
+// commons-lang3, guava, Bouncy Castle again) and by ktlint's CLI (logback), so the published AAR
+// and its POM are unaffected.
 //
 // Every project gets these, because both modules resolve AGP's tooling for themselves: while this
 // block lived in android/build.gradle.kts, :playground kept its own unfloored copy of the lint
@@ -66,6 +65,8 @@ val securityFloors = mapOf(
     "com.fasterxml.jackson.module" to libs.versions.jackson.get(),
     "org.jsoup" to libs.versions.jsoup.get(),
     "org.freemarker" to libs.versions.freemarker.get(),
+    // ktlint's CLI (the `ktlint` configuration both modules get from the ktlint Gradle plugin) logs
+    // through logback 1.3.16; it is not on the build script classpath above.
     "ch.qos.logback" to libs.versions.logback.get(),
     // Kotlin 2.4's `kotlinBouncyCastleConfiguration` backs its PGP key and signing check
     // tasks. This build never runs them, but the dependency graph still resolves it.
