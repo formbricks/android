@@ -29,8 +29,16 @@ VALUES ('clsdkqaws00000000000000001', now(), now(), 'SDK E2E', 'clsdkqaorg000000
 ON CONFLICT DO NOTHING;
 
 -- A tenant bootstrapped before the directory existed keeps its workspace row, so link it here too.
+-- (If a 6.2 stack was upgraded in place, the 6.3 migration may already have made a directory called
+-- 'SDK E2E' with matchingKey email; the insert above then skips and that one stays. The journey does
+-- not read the matching key.)
 UPDATE "Workspace" SET "contactDirectoryId" = 'clsdkqacdr0000000000000001'
 WHERE "id" = 'clsdkqaws00000000000000001' AND "contactDirectoryId" IS NULL;
+
+-- Keys an earlier run of this script inserted have no directory, and the ON CONFLICT below would
+-- leave them that way; the server only looks keys up through the directory, so adopt them.
+UPDATE "ContactAttributeKey" SET "directoryId" = 'clsdkqacdr0000000000000001'
+WHERE "workspaceId" = 'clsdkqaws00000000000000001' AND "directoryId" IS NULL;
 
 -- The app's createWorkspace adds a default language and these default attribute keys. userId is
 -- required: setUserId connects the new contact to the userId key and fails with a 500 without it.
