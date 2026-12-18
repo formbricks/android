@@ -5,6 +5,7 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.math.max
@@ -33,7 +34,10 @@ internal class SurveyPassthroughLayout(context: Context) : FrameLayout(context) 
         // covers hosts that still resize, where this view simply comes out shorter.
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             updateKeyboardPadding(insets)
-            insets
+            // This view already made room for the keyboard, so the WebView must not make room again.
+            WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                .build()
         }
     }
 
