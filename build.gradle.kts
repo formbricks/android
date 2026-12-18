@@ -41,8 +41,9 @@ plugins {
 // Raise known-vulnerable transitive dependencies of the build toolchain to patched versions.
 // None of these is a dependency of the SDK itself - they are pulled in by the Android Gradle
 // Plugin's Unified Test Platform (netty, protobuf), by Dokka's engine (jackson, jsoup, freemarker),
-// by the Kotlin plugin's signing helpers (Bouncy Castle) and by the Android lint tool (httpclient,
-// commons-lang3, guava, Bouncy Castle again), so the published AAR and its POM are unaffected.
+// by the Kotlin plugin's signing helpers (Bouncy Castle), by the Android lint tool (httpclient,
+// commons-lang3, guava, Bouncy Castle again) and by ktlint's CLI (logback), so the published AAR
+// and its POM are unaffected.
 //
 // Every project gets these, because both modules resolve AGP's tooling for themselves: while this
 // block lived in android/build.gradle.kts, :playground kept its own unfloored copy of the lint
@@ -64,6 +65,9 @@ val securityFloors = mapOf(
     "com.fasterxml.jackson.module" to libs.versions.jackson.get(),
     "org.jsoup" to libs.versions.jsoup.get(),
     "org.freemarker" to libs.versions.freemarker.get(),
+    // ktlint's CLI (the `ktlint` configuration both modules get from the ktlint Gradle plugin) logs
+    // through logback 1.3.16; it is not on the build script classpath above.
+    "ch.qos.logback" to libs.versions.logback.get(),
     // Kotlin 2.4's `kotlinBouncyCastleConfiguration` backs its PGP key and signing check
     // tasks. This build never runs them, but the dependency graph still resolves it.
     "org.bouncycastle" to libs.versions.bouncycastle.get()
