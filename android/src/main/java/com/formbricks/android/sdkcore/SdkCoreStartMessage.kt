@@ -26,12 +26,14 @@ internal object SdkCoreStartMessage {
     /**
      * [oldSdkData] is what the released 2.3 SDK saved, handed over once ([OldSdkMigration]).
      * [memory] is the last `memory.save` of the copy before this one in this app run.
+     * [preferredLanguages] is [SdkCorePreferredLanguages.read]; left out when empty.
      */
     fun make(
         saved: String?,
         oldSdkData: JsonObject?,
         loggingEnabled: Boolean,
-        memory: String? = null
+        memory: String? = null,
+        preferredLanguages: List<String> = emptyList()
     ): JsonObject = buildJsonObject {
         put("type", "start")
         put("protocol", PROTOCOL)
@@ -45,6 +47,9 @@ internal object SdkCoreStartMessage {
         put("debug", false)
         if (oldSdkData != null) put("oldSdkData", oldSdkData)
         if (memory != null) put("memory", memory)
+        if (preferredLanguages.isNotEmpty()) {
+            put("preferredLanguages", JsonArray(preferredLanguages.map(::JsonPrimitive)))
+        }
     }
 
     /** Android's one log setting as SDK Core's `logLevel`: on → debug, off → error. */

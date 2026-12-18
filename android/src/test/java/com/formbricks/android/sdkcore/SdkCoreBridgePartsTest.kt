@@ -90,6 +90,21 @@ class SdkCoreBridgePartsTest {
         assertEquals(JsonPrimitive(false), start["debug"])
         assertTrue("oldSdkData" !in start)
         assertTrue("memory" !in start)
+        assertTrue("preferredLanguages" !in start)
+    }
+
+    @Test
+    fun theStartMessageListsPreferredLanguagesInOrder() {
+        val start = SdkCoreStartMessage.make(
+            saved = null,
+            oldSdkData = null,
+            loggingEnabled = false,
+            preferredLanguages = listOf("de-CH", "fr-CH", "en")
+        )
+        assertEquals(
+            JsonArray(listOf("de-CH", "fr-CH", "en").map(::JsonPrimitive)),
+            start["preferredLanguages"]
+        )
     }
 
     @Test

@@ -216,8 +216,8 @@ class SdkCoreConformanceInstrumentedTest(private val engine: EngineUnderTest) {
         private const val NEVER_READY_LIMIT_MS = 11_000L
 
         private val CHECKS = listOf(
-            "baseline.timers", "baseline.globals", "http.roundTrip", "http.status",
-            "http.otherOrigin", "messages.unknown", "survey.oneEnd", "survey.busy",
+            "baseline.timers", "baseline.globals", "start.preferredLanguages", "http.roundTrip",
+            "http.status", "http.otherOrigin", "messages.unknown", "survey.oneEnd", "survey.busy",
             "storage.order", "storage.saved", "storage.removed", "queue.order",
             "protocol.mismatch", "queue.notSetup"
         )
